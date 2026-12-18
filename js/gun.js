@@ -173,6 +173,13 @@ export const Gun = {
   },
   refill() { for (const s of this.slots) { s.res = s.w.reserve; s.mag = s.w.mag; } this.nades = 2; },
 };
+// 총이 준비되기 전(AR 바닥 인식 중 등)에 버튼을 눌러도 오류가 나지 않게 보호
+for (const k of Object.keys(Gun)) {
+  const d = Object.getOwnPropertyDescriptor(Gun, k);
+  if (k === 'setup' || typeof d.value !== 'function') continue;
+  const f = d.value;
+  Gun[k] = function (...a) { if (!this.slots || !this.slots[this.cur]) return; return f.apply(this, a); };
+}
 
 const shellGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.03, 8);
 function ejectShell(s) {
