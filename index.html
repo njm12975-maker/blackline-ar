@@ -184,7 +184,7 @@
     <div id="center-msg"></div>
     <div id="toast"></div>
     <div id="tutBox"></div>
-    <div id="xrScan" class="hidden"><div class="xr-ico"></div><b>실제 공간 인식 중</b><p>폰을 천천히 좌우로 움직이며 <b>바닥</b>을 비추세요.<br>초록 원이 바닥에 붙으면 작전이 시작됩니다.</p></div>
+    <div id="xrScan" class="hidden"><div class="xr-ico"></div><b>실제 공간 인식 중</b><p>폰을 천천히 좌우로 움직이며 <b>바닥</b>을 비추세요.<br>초록 원이 바닥에 붙으면 작전이 시작됩니다.</p><button class="btn sm" id="xrSkip">일반 모드로 하기</button></div>
     <div id="comms"><b>오버로드</b><p></p></div>
     <div id="progressRing"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/></svg><span></span></div>
 
@@ -226,6 +226,12 @@
 <script src="lib/coco-ssd.min.js" defer></script>
 <script src="lib/peerjs.min.js" defer></script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+<div id="errBox" class="hidden"></div>
+<div id="xrChoice" class="hidden"><div class="xc">
+  <h3>플레이 방식</h3>
+  <button class="btn big hotb" id="xcAR">실제 공간 AR <small>(베타)</small><span>바닥·벽·사물 인식, 걸어 다니며 전투 · ARCore 필요</span></button>
+  <button class="btn big" id="xcNormal">일반 모드<span>카메라 화면 + 폰 기울기 조준 (안정적)</span></button>
+</div></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -26,9 +26,11 @@ export async function startXR(overlay, endCb) {
   const session = await navigator.xr.requestSession('immersive-ar', opts);
   XR.session = session; onEnd = endCb;
   W.cam.near = W.vCam.near = 0.02; W.cam.far = W.vCam.far = 400;
-  W.r.xr.enabled = true;
-  W.r.xr.setReferenceSpaceType('local');
-  await W.r.xr.setSession(session);
+  try {
+    W.r.xr.enabled = true;
+    W.r.xr.setReferenceSpaceType('local');
+    await W.r.xr.setSession(session);
+  } catch (e) { onEnd = null; try { await session.end(); } catch (e2) {} cleanup(); throw e; }
   XR.active = true; XR.floorY = null; XR.depth = null; XR.depthOK = false; XR.scale = 0.55;
   XR.scanning = true; scanT = 0; floorSeenT = 0;
   try { viewerSpace = await session.requestReferenceSpace('viewer'); hitSource = await session.requestHitTestSource({ space: viewerSpace }); }

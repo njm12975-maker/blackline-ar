@@ -288,3 +288,9 @@ input,select{font:16px var(--k);color:var(--ink);background:#151b20;border:1px s
 #xrScan p{margin:0;font-size:14px;line-height:1.5;color:#e8fff2}
 #xrScan .xr-ico{width:46px;height:46px;margin:0 auto;border:3px solid #3ce08a;border-radius:50%;transform:perspective(80px) rotateX(60deg);animation:xrpulse 1.4s ease-in-out infinite}
 @keyframes xrpulse{50%{transform:perspective(80px) rotateX(60deg) scale(1.25);opacity:.5}}
+#xrScan #xrSkip{margin-top:10px;pointer-events:auto}
+#errBox{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:2000;background:rgba(120,10,10,.92);color:#fff;font-size:13px;padding:6px 12px;border-radius:6px;max-width:90vw;pointer-events:none}
+#xrChoice{position:fixed;inset:0;z-index:1500;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center}
+#xrChoice .xc{display:flex;flex-direction:column;gap:12px;width:min(460px,86vw)}
+#xrChoice h3{margin:0 0 4px;font:700 18px var(--f);letter-spacing:.14em;text-align:center}
+#xrChoice .btn{text-align:left}#xrChoice .btn span{display:block;font-size:12.5px;font-weight:400;opacity:.8;margin-top:2px}

@@ -295,24 +295,54 @@ function leaveXRUi() {
 }
 let xrPending = null;
 // 실제 공간 AR 시작: 카메라를 ARCore에 넘기고 바닥 인식 후 작전 개시
+let xrFrames = 0, xrWatch = null, xrErrors = 0;
 async function launchXR(mode, arg) {
+  // 이미 전체화면이면 AR 화면 전환과 충돌할 수 있어 해제
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
   stopCamera(); AR.video = null;
   $('game').classList.add('xr');
+  let timedOut = false;
   try {
-    await startXR($('game'), () => { // 사용자가 AR을 종료(뒤로 가기 등)
+    const start = startXR($('game'), () => { // 사용자가 AR을 종료(뒤로 가기 등)
+      clearTimeout(xrWatch);
       leaveXRUi();
       if (screen === 'game') { stopMode(); show('menu'); }
     });
+    // 크롬이 AR 시작에 응답하지 않으면 8초 후 일반 모드로
+    await Promise.race([start, new Promise((_, rej) => setTimeout(() => { timedOut = true; rej(new Error('AR 시작 시간 초과')); }, 8000))]);
   } catch (e) {
     console.warn('AR 시작 실패', e);
+    if (timedOut) endXR();
     $('game').classList.remove('xr');
+    showErr('실제 공간 AR을 시작하지 못해 일반 모드로 진행합니다 (' + (e.message || e.name || e) + ')');
     return false;
   }
   $('pauseMenu').classList.add('hidden');
-  xrPending = { mode, arg };
+  xrPending = { mode, arg }; xrFrames = 0; xrErrors = 0;
   HUD_scan(true);
+  // 감시: 5초 동안 AR 화면(추적 프레임)이 하나도 안 오면 일반 모드로
+  clearTimeout(xrWatch);
+  xrWatch = setTimeout(() => { if (XR.active && xrFrames < 3) fallbackClassic('AR 화면이 나오지 않아 일반 모드로 전환합니다'); }, 5000);
   return true;
 }
+// AR 실패 시 일반(자이로) 모드로 바로 이어서 시작
+async function fallbackClassic(msg) {
+  const m = xrPending || lastMode; clearTimeout(xrWatch);
+  if (msg) showErr(msg);
+  await endXR();
+  $('game').classList.remove('xr'); xrPending = null; HUD_scan(false);
+  if (screen !== 'game' || !m) return;
+  stopMode();
+  await startClassic(m.mode, m.arg);
+}
+function showErr(msg) {
+  const el = $('errBox'); if (!el) return;
+  el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(showErr.t); showErr.t = setTimeout(() => el.classList.add('hidden'), 9000);
+}
+window.addEventListener('error', e => showErr('오류: ' + (e.message || e.error)));
+window.addEventListener('unhandledrejection', e => showErr('오류: ' + (e.reason?.message || e.reason)));
+$('xrSkip').onclick = () => fallbackClassic('일반 모드로 진행합니다');
 function HUD_scan(on) {
   $('xrScan').classList.toggle('hidden', !on);
 }
@@ -320,8 +350,17 @@ async function launch(mode, arg) {
   show('game');
   const otherHumans = mode === 'versus' && arg?.players?.some(p => !p.bot && p.id !== Net.myId);
   if (XR.supported && +S.xr && !otherHumans && !XR.session) {
-    if (await launchXR(mode, arg)) { G.app = App; lastMode = { mode, arg }; return; }
+    // 매번 선택: AR 버튼 탭이 곧 AR 시작 허가(사용자 동작)가 된다
+    const useAR = await new Promise(res => {
+      $('xrChoice').classList.remove('hidden');
+      $('xcAR').onclick = () => { $('xrChoice').classList.add('hidden'); res(true); };
+      $('xcNormal').onclick = () => { $('xrChoice').classList.add('hidden'); res(false); };
+    });
+    if (useAR && await launchXR(mode, arg)) { G.app = App; lastMode = { mode, arg }; return; }
   }
+  await startClassic(mode, arg);
+}
+async function startClassic(mode, arg) {
   // 전면 카메라 사용 후 후면 스트림이 끊겼으면 재연결
   if (AR.track && AR.track.readyState === 'ended') { AR.stream = null; }
   await startCamera([$('cam')]);
@@ -442,11 +481,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && scr
 // ── 루프 ──
 let prev = performance.now();
 function loop(now, frame) {
+  try { loopInner(now, frame); }
+  catch (e) {
+    console.error(e); showErr('오류: ' + e.message);
+    if (XR.active && ++xrErrors > 20) fallbackClassic('AR 처리 중 오류가 반복되어 일반 모드로 전환합니다');
+  }
+}
+function loopInner(now, frame) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
   if (screen !== 'game') return;
   const t = now / 1000;
   updateOrientation(W.cam, dt);
-  if (XR.active) xrFrame(frame, dt);
+  if (XR.active) { if (frame) xrFrames++; xrFrame(frame, dt); }
   if (xrPending) {
     if (!floorReady()) { render(t); return; }
     // 바닥 인식 완료 → 작전 개시
