@@ -10,7 +10,7 @@ import { G, initModes, startMode, stopMode, updateMode, nade } from './modes.js'
 import { Net, hostRoom, joinRoom, leaveRoom, broadcastLobby, toHost, send, autoTeam } from './net.js';
 import { loadDetector, selfieSig, Det } from './detector.js';
 import { Music } from './music.js';
-import { checkXR, startXR, endXR, xrFrame, floorReady } from './xr.js';
+import { checkXR, startXR, endXR, xrFrame, floorReady, forceCleanupXR } from './xr.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -289,7 +289,7 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
-export const BUILD = '2.1.3';
+export const BUILD = '2.1.4';
 // AR 지원 여부 진단 (설정 화면에 표시)
 async function xrDiag() {
   const app = document.referrer.startsWith('android-app://') ? '앱(TWA)' : '브라우저';
@@ -313,6 +313,8 @@ async function launchXR(mode, arg) {
   stopCamera(); AR.video = null;
   $('game').classList.add('xr');
   let timedOut = false;
+  // 요청 대기 중에도 '일반 모드로 하기'를 누를 수 있게 안내 패널 표시
+  const req = { mode, arg }; xrPending = req; HUD_scan(true);
   try {
     const start = startXR($('game'), () => { // 사용자가 AR을 종료(뒤로 가기 등)
       clearTimeout(xrWatch);
@@ -323,8 +325,11 @@ async function launchXR(mode, arg) {
     showErr('AR 허용 창이나 "Google Play 서비스 AR" 설치 창이 뜨면 허용·설치를 눌러 주세요', true);
     await Promise.race([start, new Promise((_, rej) => setTimeout(() => { timedOut = true; rej(new Error('AR 시작 시간 초과')); }, 60000))]);
     $('errBox').classList.add('hidden');
+    if (xrPending !== req) { endXR(); return true; } // 기다리는 동안 일반 모드를 고름
   } catch (e) {
     console.warn('AR 시작 실패', e);
+    if (xrPending !== req) return true; // 이미 일반 모드로 진행 중
+    xrPending = null; HUD_scan(false);
     if (timedOut) endXR();
     $('game').classList.remove('xr');
     const why = (e.name && e.name !== 'Error' ? e.name + ': ' : '') + (e.message || e);
@@ -338,14 +343,16 @@ async function launchXR(mode, arg) {
   HUD_scan(true);
   // 감시: 5초 동안 AR 화면(추적 프레임)이 하나도 안 오면 일반 모드로
   clearTimeout(xrWatch);
-  xrWatch = setTimeout(() => { if (XR.active && xrFrames < 3) { try { localStorage.setItem('bl-xr-err', 'AR 프레임 없음(' + xrFrames + ')'); } catch (e) {} fallbackClassic('AR 화면이 나오지 않아 일반 모드로 전환합니다'); } }, 15000);
+  xrWatch = setTimeout(() => { if (XR.active && xrFrames < 3) { try { localStorage.setItem('bl-xr-err', 'AR 화면이 열리지 않음 — 앱 안의 브라우저가 아니라 크롬 앱에서 직접 열어 주세요'); } catch (e) {} fallbackClassic('AR 화면이 열리지 않았습니다. 크롬 앱에서 직접 열어야 AR이 됩니다. 일반 모드로 진행합니다'); } }, 12000);
   return true;
 }
 // AR 실패 시 일반(자이로) 모드로 바로 이어서 시작
 async function fallbackClassic(msg) {
   const m = xrPending || lastMode; clearTimeout(xrWatch);
   if (msg) showErr(msg);
-  await endXR();
+  // AR 종료가 응답 없어도 2초 후 강제로 진행 (먹통 방지)
+  await Promise.race([endXR(), new Promise(r => setTimeout(r, 2000))]);
+  if (XR.active) forceCleanupXR();
   $('game').classList.remove('xr'); xrPending = null; HUD_scan(false);
   if (screen !== 'game' || !m) return;
   stopMode();
@@ -354,7 +361,7 @@ async function fallbackClassic(msg) {
 function showErr(msg, info) {
   const el = $('errBox'); if (!el) return;
   el.textContent = msg; el.classList.remove('hidden'); el.classList.toggle('info', !!info);
-  clearTimeout(showErr.t); showErr.t = setTimeout(() => el.classList.add('hidden'), 9000);
+  clearTimeout(showErr.t); if (!info) showErr.t = setTimeout(() => el.classList.add('hidden'), 9000);
 }
 window.addEventListener('error', e => showErr('오류: ' + (e.message || e.error)));
 window.addEventListener('unhandledrejection', e => showErr('오류: ' + (e.reason?.message || e.reason)));
@@ -519,6 +526,7 @@ function loopInner(now, frame) {
     A.beep(1400, 0.12);
     startMode(mode, arg);
   }
+  if (!G.running) { render(t); return; } // 작전 시작 전·전환 중에는 그리기만
   if (!G.paused) { Gun.update(dt, t); updateMode(dt, t); updateFx(dt); }
   render(t);
 }

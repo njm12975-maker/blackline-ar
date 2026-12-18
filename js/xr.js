@@ -65,6 +65,7 @@ function cleanup() {
   setFloor(-1.45);
   if (W.occ) W.occ.visible = false;
 }
+export function forceCleanupXR() { onEnd = null; cleanup(); }
 export async function endXR() {
   const s = XR.session; if (!s) return;
   onEnd = null;
