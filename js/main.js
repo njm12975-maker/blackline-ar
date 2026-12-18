@@ -289,7 +289,7 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
-export const BUILD = '2.1.4';
+export const BUILD = '2.1.5';
 // AR 지원 여부 진단 (설정 화면에 표시)
 async function xrDiag() {
   const app = document.referrer.startsWith('android-app://') ? '앱(TWA)' : '브라우저';
@@ -360,6 +360,7 @@ async function fallbackClassic(msg) {
 }
 function showErr(msg, info) {
   const el = $('errBox'); if (!el) return;
+  try { const host = (XR.active || xrPending) ? $('game') : document.body; if (host && el.parentNode !== host) host.appendChild(el); } catch (e) {}
   el.textContent = msg; el.classList.remove('hidden'); el.classList.toggle('info', !!info);
   clearTimeout(showErr.t); if (!info) showErr.t = setTimeout(() => el.classList.add('hidden'), 9000);
 }
