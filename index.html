@@ -81,6 +81,7 @@
     <label>진동 <select id="setVib"><option value="1">켜기</option><option value="0">끄기</option></select></label>
     <label>자동 사격 (적 조준 시) <select id="setAuto"><option value="0">끄기</option><option value="1">켜기</option></select></label>
     <label>실제 공간 AR (바닥·사물 인식) <select id="setXR"><option value="1">켜기</option><option value="0">끄기</option></select></label>
+    <p id="xrDiag" style="margin:4px 0 0;font-size:12.5px;color:var(--dim)">AR 진단: 확인 중…</p>
     <button class="btn" id="btnCalib">자이로 방향 재설정</button>
   </div>
 </section>
@@ -224,7 +225,7 @@
 
 <script src="lib/tf.min.js" defer></script>
 <script src="lib/coco-ssd.min.js" defer></script>
-<script src="lib/peerjs.min.js" defer></script>
+<script src="lib/mqtt.min.js" defer></script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
 <div id="errBox" class="hidden"></div>
 <div id="xrChoice" class="hidden"><div class="xc">

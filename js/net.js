@@ -1,5 +1,4 @@
-// 대전 모드 네트워크: PeerJS(WebRTC) 기반, 방장이 중계·판정하는 스타 구조 (최대 8명)
-const PREFIX = 'blackline-ar-v1-';
+// 대전 모드 네트워크: 중계 서버(MQTT/WSS) 기반, 방장이 판정하는 스타 구조 (최대 8명)
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export const Net = {
@@ -13,44 +12,105 @@ export const Net = {
 // 기기 고유 ID: 같은 폰이 재접속·중복 접속해도 한 명으로 취급
 export const DEV = (() => { try { let d = localStorage.getItem('bl-dev'); if (!d) { d = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('bl-dev', d); } return d; } catch (e) { return Math.random().toString(36).slice(2); } })();
 function newCode() { let s = ''; for (let i = 0; i < 6; i++) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return s; }
-function makePeer(id) {
-  // 기본 PeerJS 공개 시그널링 서버 + 구글 STUN. ?peer=host:port 로 자체 서버 지정 가능
-  const own = new URLSearchParams(location.search).get('peer');
-  const srv = own ? { host: own.split(':')[0], port: +(own.split(':')[1] || 443), path: '/', secure: location.protocol === 'https:' && !own.startsWith('localhost') } : {};
-  return new Peer(id, { debug: 1, ...srv, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] } });
+
+// ── 중계 서버(MQTT over WSS) ──
+// 휴대폰끼리 직접 연결(P2P)은 통신사 LTE/5G 망에서 자주 막히므로, 공개 중계 서버를 거쳐 주고받는다.
+// 방장 1명 ↔ 참가자들 별(star) 구조는 그대로. ?mqtt=wss://주소 로 다른 서버 지정 가능
+const BROKERS = (() => {
+  const own = new URLSearchParams(location.search).get('mqtt');
+  return own ? [own] : ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+})();
+const TOPIC = code => 'blackline-ar/v2/' + code + '/';
+const rid = () => Math.random().toString(36).slice(2, 10);
+let mq = null, base = '';
+function connectBroker(url, opts = {}) {
+  return new Promise((resolve, reject) => {
+    if (!window.mqtt) return reject(new Error('통신 모듈 로드 실패'));
+    const c = window.mqtt.connect(url, { clientId: 'bl_' + rid(), clean: true, keepalive: 20, reconnectPeriod: 2000, connectTimeout: 7000, ...opts });
+    const to = setTimeout(() => { c.end(true); reject(new Error('서버 연결 시간 초과')); }, 8000);
+    c.once('connect', () => { clearTimeout(to); resolve(c); });
+    c.once('error', e => { clearTimeout(to); c.end(true); reject(e); });
+  });
 }
+const pub = (topic, obj, o = {}) => { try { mq?.publish(topic, typeof obj === 'string' ? obj : JSON.stringify(obj), { qos: 0, ...o }); } catch (e) {} };
+const parse = b => { try { return JSON.parse(b.toString()); } catch (e) { return null; } };
 
 export function hostRoom(me) {
-  return new Promise((resolve, reject) => {
-    if (!window.Peer) return reject(new Error('PeerJS 로드 실패'));
-    const tryOpen = (attempt) => {
-      Net.code = newCode();
-      const p = makePeer(PREFIX + Net.code);
-      p.on('open', id => {
-        Net.peer = p; Net.isHost = true; Net.myId = id;
-        Net.players = [{ id, name: me.name, team: 'A', ready: true, sig: me.sig || null, host: true, dev: DEV }];
-        p.on('connection', conn => acceptConn(conn));
+  return (async () => {
+    let lastErr;
+    for (const url of BROKERS) {
+      const code = newCode(), b = TOPIC(code);
+      try {
+        const c = await connectBroker(url, { will: { topic: b + 'room', payload: '', retain: true, qos: 1 } });
+        mq = c; base = b; Net.code = code; Net.isHost = true; Net.myId = 'h-' + code; Net.peer = c;
+        Net.players = [{ id: Net.myId, name: me.name, team: 'A', ready: true, sig: me.sig || null, host: true, dev: DEV }];
+        c.subscribe(b + 'host', { qos: 0 });
+        pub(b + 'room', { open: 1, t: Date.now() }, { retain: true, qos: 1 });
+        c.on('message', (topic, payload) => {
+          if (topic !== base + 'host') return;
+          const w = parse(payload); if (!w || !w.f || !w.m) return;
+          let conn = Net.conns.get(w.f);
+          if (!conn) {
+            if (w.m.t !== 'hello') return;
+            const id = w.f;
+            conn = { peer: id, open: true, send: m => pub(base + 'to/' + id, m), close() { this.open = false; } };
+          }
+          hostRecv(w.m, w.f, conn);
+        });
         startBeat();
-        resolve(Net.code);
-      });
-      p.on('error', err => {
-        if (err.type === 'unavailable-id' && attempt < 4) { p.destroy(); tryOpen(attempt + 1); }
-        else if (!Net.peer) reject(err);
-        else Net.emit('error', err);
-      });
-      p.on('disconnected', () => { try { p.reconnect(); } catch (e) {} });
-    };
-    tryOpen(0);
-  });
+        return code;
+      } catch (e) { lastErr = e; }
+    }
+    throw new Error('중계 서버에 연결할 수 없습니다 — 인터넷 연결을 확인하세요' + (lastErr?.message ? ' (' + lastErr.message + ')' : ''));
+  })();
 }
 
-function acceptConn(conn) {
-  conn.on('open', () => {
-    conn.on('data', d => hostRecv(d, conn.peer, conn));
-    conn.on('close', () => dropPlayer(conn.peer));
-    conn.on('error', () => dropPlayer(conn.peer));
-  });
+// 방이 열려 있는 서버 찾기 (방장이 남긴 고정 메시지 확인)
+function findRoom(url, code) {
+  return connectBroker(url).then(c => new Promise(resolve => {
+    const b = TOPIC(code);
+    const to = setTimeout(() => { c.end(true); resolve(null); }, 3500);
+    c.on('message', (topic, payload) => {
+      if (topic !== b + 'room') return;
+      const r = parse(payload);
+      clearTimeout(to);
+      if (r && r.open) resolve(c); else { c.end(true); resolve(null); }
+    });
+    c.subscribe(b + 'room', { qos: 1 });
+  })).catch(() => null);
 }
+
+export function joinRoom(code, me) {
+  return (async () => {
+    code = code.toUpperCase().trim();
+    if (Net.peer) leaveRoom(); // 이전 접속 정리 (중복 참가 방지)
+    let c = null;
+    for (const url of BROKERS) { c = await findRoom(url, code); if (c) break; }
+    if (!c) throw new Error('방을 찾을 수 없습니다 — 코드를 확인하거나 방장이 방을 다시 만들어 주세요');
+    const b = TOPIC(code), id = 'g-' + rid();
+    mq = c; base = b; Net.peer = c; Net.isHost = false; Net.myId = id; Net.code = code;
+    const hc = { open: true, send: m => pub(b + 'host', { f: id, m }), close() { this.open = false; } };
+    Net.hostConn = hc;
+    return await new Promise((resolve, reject) => {
+      let done = false;
+      const to = setTimeout(() => { if (!done) { done = true; leaveRoom(); reject(new Error('방장이 응답하지 않습니다 — 다시 시도하세요')); } }, 15000);
+      c.on('message', (topic, payload) => {
+        if (topic !== b + 'all' && topic !== b + 'to/' + id) return;
+        const msg = parse(payload); if (!msg || Net.hostConn !== hc) return;
+        hostSeen = Date.now();
+        if (msg.t === 'ping') return;
+        if (msg.t === 'welcome' && !done) { done = true; clearTimeout(to); startBeat(); resolve(code); }
+        if (msg.t === 'reject' && !done) { done = true; clearTimeout(to); leaveRoom(); reject(new Error(msg.why)); return; }
+        if (msg.t === 'lobby') { Net.players = msg.players; Net.cfg = msg.cfg; }
+        if (done) Net.emit(msg.t, msg);
+      });
+      c.subscribe([b + 'all', b + 'to/' + id], { qos: 0 }, () => hc.send({ t: 'hello', name: me.name, sig: me.sig || null, dev: DEV }));
+      // 방장이 방을 닫으면(고정 메시지 삭제) 알림
+      c.on('message', (topic, payload) => { if (topic === b + 'room' && !payload.length && Net.hostConn === hc) Net.emit('hostlost', {}); });
+    });
+  })();
+}
+
 function dropPlayer(id) {
   if (!Net.conns.has(id)) return;
   Net.conns.delete(id);
@@ -110,7 +170,7 @@ export function broadcastLobby() {
   sendAll(msg); Net.emit('lobby', msg);
 }
 export function sendAll(msg) {
-  for (const c of Net.conns.values()) { try { c.open && c.send(msg); } catch (e) {} }
+  if (Net.isHost && mq) pub(base + 'all', msg); // 중계 서버로 한 번에 전체 전송
 }
 export function sendTo(id, msg) {
   if (id === Net.myId) { Net.emit(msg.t, msg); return; }
@@ -127,40 +187,11 @@ export function toHost(msg) {
   else if (Net.hostConn?.open) Net.hostConn.send(msg);
 }
 
-export function joinRoom(code, me) {
-  return new Promise((resolve, reject) => {
-    if (!window.Peer) return reject(new Error('PeerJS 로드 실패'));
-    code = code.toUpperCase().trim();
-    if (Net.peer) leaveRoom(); // 이전 접속 정리 (중복 참가 방지)
-    const p = makePeer();
-    let done = false;
-    const to = setTimeout(() => { if (!done) { done = true; reject(new Error('연결 시간 초과 — 코드를 확인하세요')); p.destroy(); } }, 15000);
-    p.on('open', id => {
-      Net.peer = p; Net.isHost = false; Net.myId = id; Net.code = code;
-      const c = p.connect(PREFIX + code, { reliable: true });
-      Net.hostConn = c;
-      c.on('open', () => { c.send({ t: 'hello', name: me.name, sig: me.sig || null, dev: DEV }); });
-      c.on('data', msg => {
-        hostSeen = Date.now();
-        if (msg.t === 'ping') return;
-        if (msg.t === 'welcome' && !done) { done = true; clearTimeout(to); startBeat(); resolve(code); }
-        if (msg.t === 'reject' && !done) { done = true; clearTimeout(to); reject(new Error(msg.why)); }
-        if (msg.t === 'lobby') { Net.players = msg.players; Net.cfg = msg.cfg; }
-        Net.emit(msg.t, msg);
-      });
-      c.on('close', () => { if (Net.hostConn === c) Net.emit('hostlost', {}); });
-    });
-    p.on('error', err => {
-      if (!done) { done = true; clearTimeout(to); reject(new Error(err.type === 'peer-unavailable' ? '방을 찾을 수 없습니다' : '연결 오류: ' + err.type)); }
-      else Net.emit('error', err);
-    });
-  });
-}
-
 export function leaveRoom() {
   clearInterval(beat); beat = null; lastSeen.clear();
   try { if (!Net.isHost && Net.hostConn?.open) Net.hostConn.send({ t: 'bye' }); } catch (e) {}
-  const pr = Net.peer; setTimeout(() => { try { pr?.destroy(); } catch (e) {} }, 150);
+  if (Net.isHost && mq) pub(base + 'room', '', { retain: true, qos: 1 }); // 방 닫기
+  const c = mq; mq = null; setTimeout(() => { try { c?.end(); } catch (e) {} }, 300);
   Net.peer = null; Net.conns.clear(); Net.hostConn = null; Net.players = []; Net.isHost = false; Net.inGame = false;
 }
 export const me = () => Net.players.find(p => p.id === Net.myId);

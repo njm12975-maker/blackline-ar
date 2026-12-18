@@ -57,7 +57,7 @@ $('btnBoot').onclick = async () => {
     booted = true;
     initScene($('gl')); initHud(); initModes(App);
     W.r.setAnimationLoop(loop);
-    checkXR();
+    checkXR().then(xrDiag);
   }
   if (!ok) alert2('카메라를 사용할 수 없습니다. HTTPS 주소에서 열었는지, 카메라 권한을 허용했는지 확인하세요. (카메라 없이도 메뉴는 둘러볼 수 있습니다)');
   if (!AR.gyro) setTimeout(() => { if (!AR.gyro) console.info('자이로 없음 — 화면 드래그로 시야 이동'); }, 1500);
@@ -289,6 +289,15 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
+// AR 지원 여부 진단 (설정 화면에 표시)
+async function xrDiag() {
+  const app = document.referrer.startsWith('android-app://') ? '앱(TWA)' : '브라우저';
+  let r;
+  if (!window.isSecureContext) r = '보안 주소(https) 아님';
+  else if (!navigator.xr) r = 'WebXR 없음 — 이 환경은 AR 미지원';
+  else { try { r = (await navigator.xr.isSessionSupported('immersive-ar')) ? '실제 공간 AR 지원 ✔' : 'AR 미지원 (ARCore·Google Play 서비스 AR 확인)'; } catch (e) { r = 'AR 차단됨: ' + (e.message || e.name); } }
+  $('xrDiag').textContent = `AR 진단: ${r} · ${app} · Chrome ${(navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '?'}`;
+}
 function leaveXRUi() {
   $('game').classList.remove('xr'); xrPending = null;
   startCamera([$('cam'), $('menuCam'), $('briefCam'), $('resCam')]); AR.video = $('cam'); resize();
