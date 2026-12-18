@@ -289,7 +289,7 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
-export const BUILD = '2.1.2';
+export const BUILD = '2.1.3';
 // AR 지원 여부 진단 (설정 화면에 표시)
 async function xrDiag() {
   const app = document.referrer.startsWith('android-app://') ? '앱(TWA)' : '브라우저';
@@ -332,6 +332,7 @@ async function launchXR(mode, arg) {
     showErr('실제 공간 AR을 시작하지 못해 일반 모드로 진행합니다 (' + why + ')');
     return false;
   }
+  try { localStorage.removeItem('bl-xr-err'); } catch (e) {}
   $('pauseMenu').classList.add('hidden');
   xrPending = { mode, arg }; xrFrames = 0; xrErrors = 0;
   HUD_scan(true);
@@ -367,6 +368,8 @@ async function launch(mode, arg) {
   if (XR.supported && +S.xr && !otherHumans && !XR.session) {
     // 매번 선택: AR 버튼 탭이 곧 AR 시작 허가(사용자 동작)가 된다
     const useAR = await new Promise(res => {
+      const last = localStorage.getItem('bl-xr-err');
+      $('xcErr').textContent = last ? '지난번 AR 실패 원인: ' + last : ''; $('xcErr').classList.toggle('hidden', !last);
       $('xrChoice').classList.remove('hidden');
       $('xcAR').onclick = () => { $('xrChoice').classList.add('hidden'); res(true); };
       $('xcNormal').onclick = () => { $('xrChoice').classList.add('hidden'); res(false); };

@@ -17,18 +17,24 @@ export async function checkXR() {
 
 // overlay: HUD(HTML)를 AR 화면 위에 띄울 요소
 export async function startXR(overlay, endCb) {
-  const opts = {
-    requiredFeatures: ['local'],
-    optionalFeatures: ['hit-test', 'depth-sensing', 'dom-overlay', 'local-floor'],
-    domOverlay: { root: overlay },
-    depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] },
-  };
-  const session = await navigator.xr.requestSession('immersive-ar', opts);
+  // 단계별 시도: 전체 기능 → 깊이 인식 제외 → 최소 기능 (기기·크롬 버전마다 지원 범위가 다름)
+  const tries = [
+    { requiredFeatures: ['local'], optionalFeatures: ['hit-test', 'depth-sensing', 'dom-overlay'], domOverlay: { root: overlay },
+      depthSensing: { usagePreference: ['cpu-optimized', 'gpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32', 'unsigned-short'] } },
+    { requiredFeatures: ['local'], optionalFeatures: ['hit-test', 'dom-overlay'], domOverlay: { root: overlay } },
+    { optionalFeatures: ['dom-overlay', 'hit-test'], domOverlay: { root: overlay } },
+  ];
+  let session = null; XR.errors = [];
+  for (const o of tries) {
+    try { session = await navigator.xr.requestSession('immersive-ar', o); break; }
+    catch (e) { XR.errors.push((e.name || 'Error') + ': ' + (e.message || e)); }
+  }
+  if (!session) throw new Error(XR.errors.join(' / '));
   XR.session = session; onEnd = endCb;
   W.cam.near = W.vCam.near = 0.02; W.cam.far = W.vCam.far = 400;
   try {
     W.r.xr.enabled = true;
-    W.r.xr.setReferenceSpaceType('local');
+    W.r.xr.setReferenceSpaceType(session.enabledFeatures && !session.enabledFeatures.includes('local') ? 'viewer' : 'local');
     await W.r.xr.setSession(session);
   } catch (e) { onEnd = null; try { await session.end(); } catch (e2) {} cleanup(); throw e; }
   XR.active = true; XR.floorY = null; XR.depth = null; XR.depthOK = false; XR.scale = 0.55;
