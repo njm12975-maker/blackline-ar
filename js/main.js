@@ -1,26 +1,28 @@
 // BLACKLINE AR — 메인: 화면 전환, 저장, 메뉴, 로비, 터치 조작, 게임 루프
 import * as THREE from 'three';
 import { WEAPONS, CHAPTERS, TEAM_SIZES, VS_MODES, VS_GOALS, rankOf } from './data.js';
-import { AR, startCamera, startSelfie, stopSelfie, requestMotion, updateOrientation, recenter, lockLandscape } from './ar.js';
+import { AR, XR, stopCamera, startCamera, startSelfie, stopSelfie, requestMotion, updateOrientation, recenter, lockLandscape } from './ar.js';
 import { initScene, render, updateFx, W, resize } from './scene.js';
 import { Gun } from './gun.js';
 import * as A from './audio.js';
-import { initHud } from './hud.js';
+import { initHud, typeInto } from './hud.js';
 import { G, initModes, startMode, stopMode, updateMode, nade } from './modes.js';
 import { Net, hostRoom, joinRoom, leaveRoom, broadcastLobby, toHost, send, autoTeam } from './net.js';
 import { loadDetector, selfieSig, Det } from './detector.js';
+import { Music } from './music.js';
+import { checkXR, startXR, endXR, xrFrame, floorReady } from './xr.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ── 저장 ──
-const DEF = { name: '', xp: 0, progress: 0, loadout: ['m4', 'p226'], sens: 1, vol: 0.9, voice: 1, vib: 1, auto: 0 };
+const DEF = { name: '', xp: 0, progress: 0, loadout: ['m4', 'p226'], sens: 1, vol: 0.9, mus: 0.55, voice: 1, vib: 1, auto: 0, xr: 1 };
 let S = { ...DEF };
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem('blackline-save') || '{}') }; } catch (e) {}
 const save = () => { try { localStorage.setItem('blackline-save', JSON.stringify(S)); } catch (e) {} };
 if (!S.name) S.name = 'OPERATOR-' + Math.floor(Math.random() * 900 + 100);
 const applySettings = () => {
-  A.setVolume(S.vol); A.setVoice(!!+S.voice); Gun.vib = !!+S.vib;
+  A.setVolume(S.vol); A.setVoice(!!+S.voice); Gun.vib = !!+S.vib; Music.setVolume(+S.mus);
   G.settings = { vib: !!+S.vib, auto: !!+S.auto };
 };
 
@@ -29,6 +31,9 @@ let screen = 'boot';
 function show(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   screen = id;
+  if (id !== 'game' && XR.session) { endXR(); leaveXRUi(); }
+  // 주제곡: 게임 중에는 정지, 그 외 화면(메뉴·로비·브리핑·결과)에서 재생
+  if (A.audioCtx()) { if (id === 'game') Music.stop(0.6); else if (id !== 'boot') Music.start(A.audioCtx()); }
   if (['menu', 'briefing', 'result'].includes(id)) startCamera([$('menuCam'), $('briefCam'), $('resCam')]);
   if (id === 'menu') renderMenu();
 }
@@ -51,7 +56,8 @@ $('btnBoot').onclick = async () => {
   if (!booted) {
     booted = true;
     initScene($('gl')); initHud(); initModes(App);
-    requestAnimationFrame(loop);
+    W.r.setAnimationLoop(loop);
+    checkXR();
   }
   if (!ok) alert2('카메라를 사용할 수 없습니다. HTTPS 주소에서 열었는지, 카메라 권한을 허용했는지 확인하세요. (카메라 없이도 메뉴는 둘러볼 수 있습니다)');
   if (!AR.gyro) setTimeout(() => { if (!AR.gyro) console.info('자이로 없음 — 화면 드래그로 시야 이동'); }, 1500);
@@ -98,11 +104,11 @@ function renderChapters() {
 function briefing(id) {
   const c = CHAPTERS.find(x => x.id === id);
   $('bfTag').textContent = `작전 ${String(c.id).padStart(2, '0')} · ${c.sub}`;
-  $('bfTitle').textContent = c.title; $('bfText').textContent = c.brief;
+  $('bfTitle').textContent = c.title;
   $('bfObj').innerHTML = c.obj.map(o => `<li>${esc(o)}</li>`).join('');
   $('btnDeploy').onclick = () => { A.uiClick(); launch('story', id); };
   show('briefing');
-  setTimeout(() => A.say(c.brief, 1.12), 400);
+  A.commsOpen(); setTimeout(() => typeInto($('bfText'), esc(c.brief), 24), 350);
 }
 
 // ── 무기고 ──
@@ -130,11 +136,11 @@ function renderArmory() {
 
 // ── 설정 ──
 function renderSettings() {
-  $('setName').value = S.name; $('setSens').value = S.sens; $('setVol').value = S.vol;
-  $('setVoice').value = S.voice; $('setVib').value = S.vib; $('setAuto').value = S.auto;
+  $('setName').value = S.name; $('setSens').value = S.sens; $('setVol').value = S.vol; $('setMus').value = S.mus;
+  $('setVoice').value = S.voice; $('setVib').value = S.vib; $('setAuto').value = S.auto; $('setXR').value = S.xr;
 }
 $('setName').onchange = e => { S.name = e.target.value.trim().slice(0, 12) || S.name; save(); };
-for (const [id, k] of [['setSens', 'sens'], ['setVol', 'vol'], ['setVoice', 'voice'], ['setVib', 'vib'], ['setAuto', 'auto']])
+for (const [id, k] of [['setSens', 'sens'], ['setVol', 'vol'], ['setMus', 'mus'], ['setVoice', 'voice'], ['setVib', 'vib'], ['setAuto', 'auto'], ['setXR', 'xr']])
   $(id).onchange = e => { S[k] = +e.target.value; save(); applySettings(); if (k === 'vol') A.gunshot('rifle'); };
 $('btnCalib').onclick = () => { recenter(); A.beep(1200, 0.08); };
 
@@ -143,23 +149,28 @@ function renderVsEntry() {
   $('vsEntry').classList.remove('hidden'); $('vsLobby').classList.add('hidden'); $('roomLabel').textContent = '';
 }
 const myInfo = () => ({ name: S.name, sig: S.sig || null });
+let vsBusy = false;
 $('btnHost').onclick = async () => {
+  if (vsBusy) return; vsBusy = true;
   A.uiClick(); $('vsStatus').textContent = '방 생성 중…';
-  try { const code = await hostRoom(myInfo()); openLobby(code); broadcastLobby(); }
+  try { if (Net.peer) leaveRoom(); const code = await hostRoom(myInfo()); openLobby(code); broadcastLobby(); }
   catch (e) { $('vsStatus').textContent = '방 생성 실패: ' + (e.message || e.type || e); }
+  finally { vsBusy = false; }
 };
 $('btnJoin').onclick = async () => {
+  if (vsBusy) return;
   A.uiClick();
   const code = $('joinCode').value.trim().toUpperCase();
   if (code.length !== 6) { $('vsStatus').textContent = '코드 6자리를 입력하세요'; return; }
-  $('vsStatus').textContent = '접속 중…';
+  $('vsStatus').textContent = '접속 중…'; vsBusy = true; $('btnJoin').disabled = true;
   try { await joinRoom(code, myInfo()); openLobby(code); }
   catch (e) { $('vsStatus').textContent = e.message; }
+  finally { vsBusy = false; $('btnJoin').disabled = false; }
 };
 function openLobby(code) {
   $('vsEntry').classList.add('hidden'); $('vsLobby').classList.remove('hidden');
   $('roomCode').textContent = code; $('roomLabel').textContent = Net.isHost ? '방장' : '참가자';
-  $('hostOpts').classList.toggle('guest', !Net.isHost);
+  $('hostOpts').classList.toggle('guest', !Net.isHost); $('vsLobby').classList.toggle('guest', !Net.isHost);
   $('btnStart').classList.toggle('hidden', !Net.isHost);
   $('btnReady').classList.toggle('hidden', Net.isHost);
   $('regState').textContent = S.sig ? '등록됨 (다시 찍을 수 있음)' : '미등록'; $('regState').classList.toggle('ok', !!S.sig);
@@ -177,7 +188,9 @@ function renderLobby() {
   seg($('segMode'), ffa ? [{ v: 'ffa', l: '개인전' }] : VS_MODES.map(m => ({ v: m.id, l: m.label })), ffa ? 'ffa' : c.mode, v => { if (v === 'ffa') return; c.mode = v; c.goal = VS_GOALS[v][1]; broadcastLobby(); });
   const goals = VS_GOALS[ffa ? 'ffa' : c.mode];
   seg($('segGoal'), goals.map(g => ({ v: g, l: ffa ? `${g}킬` : c.mode === 'elim' ? `${g}판 ${Math.floor(g / 2) + 1}선승` : `${g}킬` })), c.goal, v => { c.goal = +v; broadcastLobby(); });
-  const li = p => `<li class="${p.id === Net.myId ? 'me' : ''}"><span>${p.host ? '★ ' : ''}${esc(p.name)}</span><span class="r ${p.ready || p.host ? 'ok' : ''}">${p.sig ? '◉' : '○'} ${p.host ? '방장' : p.ready ? '준비' : '대기'}</span></li>`;
+  const li = p => p.bot
+    ? `<li class="bot"><span>⚙ ${esc(p.name)}</span><span class="r ok">AI${Net.isHost ? `<button class="rm" data-rm="${p.id}">✕</button>` : ''}</span></li>`
+    : `<li class="${p.id === Net.myId ? 'me' : ''}"><span>${p.host ? '★ ' : ''}${esc(p.name)}${p.id === Net.myId ? ' <small style="color:var(--dim)">(나)</small>' : ''}</span><span class="r ${p.ready || p.host ? 'ok' : ''}">${p.sig ? '◉' : '○'} ${p.host ? '방장' : p.ready ? '준비' : '대기'}</span></li>`;
   const pl = Net.players;
   if (ffa) { $('teamA').innerHTML = pl.map(li).join(''); $('vsLobby').querySelector('.ta h4').textContent = `참가자 ${pl.length}/8`; }
   else {
@@ -187,6 +200,12 @@ function renderLobby() {
     $('teamA').innerHTML = pl.filter(p => p.team === 'A').map(li).join('');
     $('teamB').innerHTML = pl.filter(p => p.team === 'B').map(li).join('');
   }
+  $('vsLobby').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { A.uiClick(); Net.players = Net.players.filter(p => p.id !== b.dataset.rm); broadcastLobby(); });
+  const full = pl.length >= (TEAM_SIZES.find(s => s.id === c.size)?.max || 8);
+  $('vsLobby').querySelectorAll('[data-bot]').forEach(b => {
+    const max = TEAM_SIZES.find(s => s.id === c.size).max / 2;
+    b.disabled = full || (!ffa && pl.filter(p => p.team === b.dataset.bot).length >= max);
+  });
   const me = pl.find(p => p.id === Net.myId);
   $('btnReady').textContent = me?.ready ? '준비 취소' : '준비';
   if (Net.isHost) {
@@ -205,14 +224,14 @@ function rebalance() {
 }
 function validate() {
   const c = Net.cfg, pl = Net.players, sz = TEAM_SIZES.find(s => s.id === c.size);
-  if (pl.length < 2) return '최소 2명이 필요합니다 — 초대 링크를 보내세요';
+  if (pl.length < 2) return '최소 2명이 필요합니다 — 친구를 초대하거나 AI를 추가하세요';
   if (pl.length > sz.max) return `${sz.label}은 최대 ${sz.max}명입니다`;
   if (c.size !== 'ffa') {
     const a = pl.filter(p => p.team === 'A').length, b = pl.filter(p => p.team === 'B').length;
     if (!a || !b) return '양 팀에 최소 1명씩 필요합니다';
     if (a > sz.max / 2 || b > sz.max / 2) return `팀당 최대 ${sz.max / 2}명입니다`;
   }
-  if (pl.some(p => !p.host && !p.ready)) return '모든 참가자가 준비해야 합니다';
+  if (pl.some(p => !p.host && !p.bot && !p.ready)) return '모든 참가자가 준비해야 합니다';
   return '';
 }
 Net.on('lobby', () => { if (screen === 'versus') renderLobby(); });
@@ -229,18 +248,28 @@ Net.on('host:ready', (m, from) => { const p = Net.players.find(x => x.id === fro
 Net.on('host:sig', (m, from) => { const p = Net.players.find(x => x.id === from); if (p && Array.isArray(m.sig) && m.sig.length === 28) { p.sig = m.sig; broadcastLobby(); } });
 Net.on('start', m => launch('versus', m.cfg));
 
+document.querySelectorAll('[data-bot]').forEach(b => b.onclick = () => {
+  if (!Net.isHost) return;
+  const c = Net.cfg, sz = TEAM_SIZES.find(s => s.id === c.size), pl = Net.players;
+  if (pl.length >= sz.max) { $('vsStatus').textContent = `최대 ${sz.max}명입니다`; return; }
+  const team = c.size === 'ffa' ? 'A' : b.dataset.bot;
+  if (c.size !== 'ffa' && pl.filter(p => p.team === team).length >= sz.max / 2) return;
+  let n = 1; while (pl.some(p => p.id === 'bot' + n)) n++;
+  pl.push({ id: 'bot' + n, name: 'AI-' + n, team, bot: true, ready: true, sig: null });
+  A.uiClick(); broadcastLobby();
+});
 document.querySelectorAll('[data-team]').forEach(b => b.onclick = () => { A.uiClick(); toHost({ t: 'team', team: b.dataset.team }); });
 $('btnReady').onclick = () => { const me = Net.players.find(p => p.id === Net.myId); toHost({ t: 'ready', ready: !me?.ready }); A.uiClick(); };
 $('btnStart').onclick = () => {
   const v = validate(); if (v) { $('vsStatus').textContent = v; return; }
   A.uiClick();
-  const cfg = { ...Net.cfg, players: Net.players.map(p => ({ id: p.id, name: p.name, team: Net.cfg.size === 'ffa' ? p.id : p.team, sig: p.sig })) };
+  const cfg = { ...Net.cfg, players: Net.players.map(p => ({ id: p.id, name: p.name, team: Net.cfg.size === 'ffa' ? p.id : p.team, sig: p.sig, bot: !!p.bot })) };
   send({ t: 'start', cfg });
 };
 $('btnInvite').onclick = async () => {
-  const url = location.origin + location.pathname + '?room=' + Net.code;
+  const url = window.Capacitor?.isNativePlatform?.() ? '' : location.origin + location.pathname + '?room=' + Net.code;
   const text = `BLACKLINE AR 대전 초대! 코드: ${Net.code}`;
-  try { if (navigator.share) { await navigator.share({ title: 'BLACKLINE AR', text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { if (navigator.share) { await navigator.share(url ? { title: 'BLACKLINE AR', text, url } : { title: 'BLACKLINE AR', text: text + '\nBLACKLINE AR 앱 → 대전 모드 → 참가하기에 코드를 입력하세요' }); return; } } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(`${text}\n${url}`); $('vsStatus').textContent = '초대 링크를 복사했습니다. 메신저에 붙여넣으세요.'; }
   catch (e) { $('vsStatus').textContent = url; }
 };
@@ -260,8 +289,39 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
+function leaveXRUi() {
+  $('game').classList.remove('xr'); xrPending = null;
+  startCamera([$('cam'), $('menuCam'), $('briefCam'), $('resCam')]); AR.video = $('cam'); resize();
+}
+let xrPending = null;
+// 실제 공간 AR 시작: 카메라를 ARCore에 넘기고 바닥 인식 후 작전 개시
+async function launchXR(mode, arg) {
+  stopCamera(); AR.video = null;
+  $('game').classList.add('xr');
+  try {
+    await startXR($('game'), () => { // 사용자가 AR을 종료(뒤로 가기 등)
+      leaveXRUi();
+      if (screen === 'game') { stopMode(); show('menu'); }
+    });
+  } catch (e) {
+    console.warn('AR 시작 실패', e);
+    $('game').classList.remove('xr');
+    return false;
+  }
+  $('pauseMenu').classList.add('hidden');
+  xrPending = { mode, arg };
+  HUD_scan(true);
+  return true;
+}
+function HUD_scan(on) {
+  $('xrScan').classList.toggle('hidden', !on);
+}
 async function launch(mode, arg) {
   show('game');
+  const otherHumans = mode === 'versus' && arg?.players?.some(p => !p.bot && p.id !== Net.myId);
+  if (XR.supported && +S.xr && !otherHumans && !XR.session) {
+    if (await launchXR(mode, arg)) { G.app = App; lastMode = { mode, arg }; return; }
+  }
   // 전면 카메라 사용 후 후면 스트림이 끊겼으면 재연결
   if (AR.track && AR.track.readyState === 'ended') { AR.stream = null; }
   await startCamera([$('cam')]);
@@ -381,15 +441,23 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && scr
 
 // ── 루프 ──
 let prev = performance.now();
-function loop(now) {
-  requestAnimationFrame(loop);
+function loop(now, frame) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
   if (screen !== 'game') return;
   const t = now / 1000;
   updateOrientation(W.cam, dt);
+  if (XR.active) xrFrame(frame, dt);
+  if (xrPending) {
+    if (!floorReady()) { render(t); return; }
+    // 바닥 인식 완료 → 작전 개시
+    const { mode, arg } = xrPending; xrPending = null; XR.scanning = false; HUD_scan(false);
+    if (XR.reticle) XR.reticle.visible = false;
+    A.beep(1400, 0.12);
+    startMode(mode, arg);
+  }
   if (!G.paused) { Gun.update(dt, t); updateMode(dt, t); updateFx(dt); }
   render(t);
 }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.__BL = { G, Gun, AR, W, Net, Det, launch, S }; // 디버그용

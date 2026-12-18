@@ -9,6 +9,7 @@ import * as A from './audio.js';
 import * as HUD from './hud.js';
 import { Det, personAtCrosshair, identify, tickDetector } from './detector.js';
 import { Net, send, toHost, sendTo } from './net.js';
+import { realHit } from './xr.js';
 
 export const G = {
   mode: null, running: false, paused: false, t: 0, hp: 100, maxHp: 100, armor: 0, lastHurt: -99,
@@ -21,6 +22,7 @@ export function initModes(app) {
   G.app = app;
   Gun.onFire = (w, spread, n) => M?.fire?.(w, spread, n);
   setEnemyHooks(playerHit, (e, zone) => M?.onKill?.(e, zone));
+  A.setSayHandler((t, who) => HUD.comms(t, who));
 }
 
 function resetPlayer() {
@@ -45,7 +47,7 @@ export function stopMode() {
   G.running = false; M?.stop?.(); M = null;
   clearEnts(); clearFx(); Gun.trigger(false); Gun.setAds(false);
   document.getElementById('game').classList.remove('scoped');
-  try { speechSynthesis.cancel(); } catch (e) {}
+  HUD.clearComms();
 }
 
 // 매 프레임
@@ -57,7 +59,7 @@ export function updateMode(dt, t) {
   if (G.mode !== 'versus' && !G.dead && G.t - G.lastHurt > 4 && G.hp < G.maxHp) G.hp = Math.min(G.maxHp, G.hp + 22 * dt);
   if (G.hp < 30 && !G.dead) A.heartbeat();
   M?.update?.(dt, t);
-  if (G.mode !== 'versus') updateEnts(dt, t, { camYaw: G.camYaw, diff: M?.diff ?? 1, suppressed });
+  if (G.mode !== 'versus' || ents.length) updateEnts(dt, t, { camYaw: G.camYaw, diff: M?.diff ?? 1, suppressed });
   // 자동 사격
   if (G.settings.auto && !G.dead) M?.autoAim?.();
   HUD.setHp(G.hp, G.maxHp, G.armor);
@@ -65,7 +67,7 @@ export function updateMode(dt, t) {
   drawOverlay();
 }
 
-function camYawTo(p) { return Math.atan2(-p.x, -p.z); }
+function camYawTo(p) { return Math.atan2(-(p.x - W.cam.position.x), -(p.z - W.cam.position.z)); }
 function relAngle(p) { let a = camYawTo(p) - G.camYaw; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
 const lastFire = { t: -9 };
 function suppressed(e) {
@@ -76,6 +78,7 @@ function suppressed(e) {
 // 플레이어 피격 (가상 적)
 function playerHit(dmg, fromPos, e) {
   if (G.dead || !G.running) return;
+  if (G.mode === 'versus') { M?.botHitMe?.(dmg, fromPos, e); return; }
   G.hp -= dmg; G.lastHurt = G.t;
   HUD.damageDir(relAngle(fromPos));
   A.hurt(); if (G.settings.vib) vibrate(60);
@@ -96,7 +99,9 @@ function pveFire(w, spread, n) {
   let hitAny = false, killAny = false, headAny = false;
   for (let i = 0; i < n; i++) {
     const { origin, dir } = rayFromCam(spread);
-    const h = raycast(pveTargets(), origin, dir, 300);
+    let h = raycast(pveTargets(), origin, dir, 300);
+    const rh = realHit(origin, dir); // 실제 벽·가구에 막히는지
+    if (h && rh && rh.dist < h.dist - 0.25) h = null;
     let end;
     if (h) {
       const fall = h.dist > w.range ? Math.max(0.45, 1 - (h.dist - w.range) / (w.range * 1.5)) : 1;
@@ -104,7 +109,7 @@ function pveFire(w, spread, n) {
       end = h.point;
       if (r) { hitAny = true; if (r.zone === 'head' || r.zone === 'weak') headAny = true; if (r.kill) killAny = true; M?.onDamage?.(h.ent, r); }
     } else {
-      const f = floorHit(origin, dir);
+      const f = rh ? rh.point : floorHit(origin, dir);
       end = f || origin.clone().addScaledVector(dir, 120);
       if (f && i < 3) fxImpact(f, 'dust');
     }
@@ -125,7 +130,7 @@ function pveNade() {
   if (Gun.nades <= 0 || G.dead) return;
   Gun.nades--; A.pinPull();
   setTimeout(() => throwGrenade(pos => {
-    A.explosion(pos.length());
+    A.explosion(pos.distanceTo(W.cam.position));
     vibrate(120);
     const res = explodeAt(pos, 6.5, 140, { name: '수류탄', head: 1 });
     if (res.length) { HUD.hitmarker(false, res.some(r => r.kill)); A.hitTick(false, res.some(r => r.kill)); }
@@ -142,7 +147,7 @@ function drawOverlay() {
   const blips = [];
   for (const e of ents) {
     if (e.dead) continue;
-    const p = e.obj.position, d = Math.hypot(p.x, p.z);
+    const p = e.obj.position, d = Math.hypot(p.x - W.cam.position.x, p.z - W.cam.position.z);
     if (e.bomb) { if (!e.defused) blips.push({ yaw: camYawTo(p), dist: d, color: '#ffd34d', shape: 'sq' }); }
     else if (e.type !== 'dummy' || M?.showDummies) blips.push({ yaw: camYawTo(p), dist: d, color: e.type === 'dummy' ? '#ffd34d' : '#ff4646', big: e.type === 'heavy' });
     // 화면 투영
@@ -180,30 +185,30 @@ function Tutorial() {
       init() { st.prev = G.camYaw; st.acc = 0; },
       check() { let d = G.camYaw - st.prev; if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; st.acc += Math.abs(d); st.prev = G.camYaw; return st.acc > 2.4; } },
     { txt: '정면에 <b>표적</b>이 나타났습니다. 화면 중앙 조준점을 표적에 맞추세요.', say: '전방에 표적. 조준점을 맞춰라.',
-      init() { st.e = spawn('dummy', { yaw: G.camYaw, dist: 7 }); st.aim = 0; },
+      init() { st.e = spawn('dummy', { yaw: G.camYaw, dist: 7, motion: 'pop' }); st.aim = 0; },
       check(dt) { if (st.e.dead) return true; const { origin, dir } = rayFromCam(0); const h = raycast([st.e.obj], origin, dir); st.aim = h ? st.aim + dt : 0; return st.aim > 0.6; } },
     { txt: '오른쪽 <b>사격 버튼</b>(빨간 원)을 눌러 표적을 쓰러뜨리세요. 왼쪽 버튼으로도 쏠 수 있습니다.', say: '사격 버튼을 눌러 표적을 제압하라.',
-      init() { if (st.prevE?.dead) st.e = spawn('dummy', { yaw: G.camYaw, dist: 7 }); },
+      init() { if (st.prevE?.dead) st.e = spawn('dummy', { yaw: G.camYaw, dist: 7, motion: 'pop' }); },
       check() { return st.e.dead; } },
     { txt: '멀리 있는 표적입니다. <b>조준</b> 버튼으로 정조준하면 확대되고 탄이 모입니다. <b>머리</b>를 맞히면 추가 피해!', say: '원거리 표적. 정조준 후 머리를 노려라.',
-      init() { st.e = spawn('dummy', { yaw: G.camYaw + 0.3, dist: 24 }); },
+      init() { st.e = spawn('dummy', { yaw: G.camYaw + 0.3, dist: 22, motion: 'slide', rail: 1.8 }); },
       check() { return st.e.dead; } },
     { txt: '<b>R</b> 버튼으로 재장전하세요. 탄창이 비면 자동으로 재장전됩니다.', say: '재장전하라.',
       init() { Gun.s.mag = Math.min(Gun.s.mag, 5); st.r = false; },
       check() { if (Gun.reloading) st.r = true; return st.r && !Gun.reloading; } },
     { txt: '<b>⇄</b> 버튼으로 보조무기(권총)로 바꾼 뒤 표적을 맞히세요.', say: '보조무기로 교체 후 사격.',
-      init() { st.e = spawn('dummy', { yaw: G.camYaw - 0.35, dist: 8 }); },
+      init() { st.e = spawn('dummy', { yaw: G.camYaw - 0.35, dist: 8, motion: 'pop' }); },
       check() {
-        if (st.e.dead && !st.ok) { if (Gun.cur === 1) st.ok = true; else { HUD.toast('권총으로 맞혀야 합니다'); st.e = spawn('dummy', { yaw: G.camYaw - 0.35, dist: 8 }); } }
+        if (st.e.dead && !st.ok) { if (Gun.cur === 1) st.ok = true; else { HUD.toast('권총으로 맞혀야 합니다'); st.e = spawn('dummy', { yaw: G.camYaw - 0.35, dist: 8, motion: 'pop' }); } }
         return !!st.ok;
       } },
     { txt: '다시 <b>⇄</b>로 주무기를 꺼내세요. 오른쪽 아래 탄약 표시를 탭하면 <b>사격 모드</b>(연사/단발)가 바뀝니다.', say: '주무기로 복귀.',
       check() { return Gun.cur === 0; } },
     { txt: '표적 세 개가 모여 있습니다. <b>G</b> 버튼으로 수류탄을 던지세요. (조준점 방향으로 포물선)', say: '수류탄 투척.',
-      init() { Gun.nades = Math.max(Gun.nades, 1); st.g = [0, 1, 2].map(i => spawn('dummy', { yaw: G.camYaw + (i - 1) * 0.12, dist: 9 + i * 0.3 })); },
+      init() { Gun.nades = Math.max(Gun.nades, 1); st.g = [0, 1, 2].map(i => spawn('dummy', { yaw: G.camYaw + (i - 1) * 0.12, dist: 9 + i * 0.3, motion: 'pop' })); },
       check() { if (Gun.nades === 0 && !st.g.every(e => e.dead) && !st.re) { st.re = setTimeout(() => { Gun.nades = 1; st.re = 0; }, 3500); } return st.g.every(e => e.dead); } },
     { txt: '<b>뒤쪽</b>에 표적이 있습니다! 왼쪽 위 <b>레이더</b>와 화면 가장자리 화살표를 보고 찾아 제거하세요.', say: '후방에 표적. 레이더를 확인하라.',
-      init() { M.showDummies = true; st.e = spawn('dummy', { yaw: G.camYaw + Math.PI, dist: 8 }); },
+      init() { M.showDummies = true; st.e = spawn('dummy', { yaw: G.camYaw + Math.PI, dist: 8, motion: 'pop' }); },
       check() { return st.e.dead; } },
     { txt: '<b>실전 훈련.</b> 훈련병 3명이 공격해 옵니다. 빨간 화살표가 피격 방향입니다. 체력은 잠시 피하면 회복됩니다.', say: '실전 훈련 개시. 적 세 명을 제거하라.',
       init() { G.god = true; st.e = [spawn('trainee', { yaw: G.camYaw, dist: 12 }), spawn('trainee', { yaw: G.camYaw + 1.2, dist: 11 }), spawn('trainee', { yaw: G.camYaw - 1.4, dist: 13 })]; },
@@ -212,13 +217,13 @@ function Tutorial() {
   function next() {
     step++; stepT = 0;
     if (step >= steps.length) {
-      HUD.tut(''); HUD.centerMsg('훈련 완료', '이제 실전이다, 레이븐 1', 0); A.say('훈련 종료. 수고했다, 레이븐 원.');
+      HUD.tut(''); HUD.centerMsg('훈련 완료', '이제 실전이다, 레이븐 1', 0); A.say('훈련 종료. 수고했다, 레이븐 1.', '교관');
       G.xp += 300; finish(true, { title: '훈련 완료', tutorial: true });
       return;
     }
     const s = steps[step]; st = { prevE: st.e, e: st.e };
     HUD.tut(`<small>${step + 1}/${steps.length}</small> ${s.txt}`);
-    A.say(s.say); A.beep(1200, 0.06, 0.1);
+    A.say(s.say, '교관');
     s.init?.();
   }
   return {
@@ -251,7 +256,15 @@ function Story(chId) {
   function nextWave() {
     wave++;
     const w = ch.waves[wave % ch.waves.length];
-    if (wave > 0) { HUD.centerMsg(`웨이브 ${wave + 1}`, '', 1500); A.radio(); }
+    if (wave > 0) {
+      HUD.centerMsg(`웨이브 ${wave + 1}`, '', 1500); A.radio();
+      const w2 = ch.waves[wave % ch.waves.length], fly = (w2.drone || 0) + (w2.kamikaze || 0);
+      const lines = fly ? ['드론 신호 다수 포착. 상공을 경계하라.', '공중 위협 접근 중. 자폭 드론은 우선 격추하라.']
+        : w2.marksman ? ['저격수 레이저 확인. 붉은 선이 보이면 즉시 제압하라.']
+        : w2.rusher ? ['근접 돌격조 접근. 거리를 유지하라.']
+        : ['적 증원 병력 미라지 해제 중. 레이븐 1, 대비하라.', '다음 병력 진입. 엄폐 후 사격하라.', '오버로드다. 적 신호 증가. 계속 압박하라.'];
+      A.say(lines[Math.floor(Math.random() * lines.length)]);
+    }
     for (const [type, n] of Object.entries(w)) for (let i = 0; i < n; i++) queue.push(type);
     queue.sort(() => Math.random() - 0.5);
   }
@@ -270,7 +283,7 @@ function Story(chId) {
     if (goal.bombs && defused < goal.bombs) ok = false;
     if (goal.boss && !(boss && boss.dead)) ok = false;
     if (ok) {
-      HUD.centerMsg('작전 성공', ch.title, 0); A.say('작전 성공. 훌륭했다, 레이븐 원.');
+      HUD.centerMsg('작전 성공', ch.title, 0); A.say('작전 성공. 훌륭했다, 레이븐 1. 귀환하라.');
       G.xp += 500 + ch.id * 150;
       for (const e of alive()) damage(e, 9999, 'body');
       finish(true, { chapter: ch.id, title: '작전 성공' });
@@ -341,10 +354,10 @@ function Story(chId) {
       const nm = { grunt: '흑사단 보병', rusher: '흑사단 돌격병', marksman: '흑사단 저격수', drone: '공격 드론', kamikaze: '자폭 드론', heavy: '바실리스크' }[e.type] || '적';
       HUD.killfeed('레이븐 1', Gun.w.name, nm, 'a', 'b', zone === 'head');
       HUD.toast(zone === 'head' ? '헤드샷 +150' : '+100');
-      if (e.type === 'heavy') { HUD.centerMsg('바실리스크 처치', '', 2500); A.explosion(e.obj.position.length()); }
+      if (e.type === 'heavy') { HUD.centerMsg('바실리스크 처치', '', 2500); A.explosion(e.obj.position.distanceTo(W.cam.position)); }
     },
     onDeath() {
-      HUD.centerMsg('작전 실패', '레이븐 1 전사', 0); A.say('레이븐 원이 쓰러졌다!');
+      HUD.centerMsg('작전 실패', '레이븐 1 전사', 0); A.say('레이븐 1 응답하라! 레이븐 1!');
       document.getElementById('deathScreen').classList.remove('hidden');
       document.getElementById('deathBy').textContent = '작전 실패'; document.getElementById('respawnIn').textContent = '';
       finish(false, { chapter: ch.id, title: '작전 실패', reason: '전사' });
@@ -365,6 +378,18 @@ function Versus(cfg) {
   let roundStart = 0;
   const teamColor = t => t === 'A' ? '#3aa0ff' : '#ff4646';
   const isEnemy = (id) => id !== myId && (ffa || P[id].team !== mine().team);
+  // ── AI 봇: 각 기기에서 적 팀 봇만 가상 병사로 나타남. 체력·킬 판정은 방장 ──
+  const bots = {}; // id -> 로컬 엔티티
+  const humans = Object.values(P).some(p => !p.bot && p.id !== myId);
+  const botEntList = () => Object.values(bots).filter(e => e && !e.dead);
+  function spawnBot(id) {
+    if (!P[id]?.bot || !isEnemy(id)) return;
+    const old = bots[id];
+    if (old && !old.dead) { old.hp = old.max; return; }
+    const e = spawn('grunt', { dist: 9 + Math.random() * 7 });
+    e.botId = id; e.label = P[id].name; e.hp = e.max = 100; e.def = { ...e.def, acc: 0.17, dmg: 8 };
+    bots[id] = e;
+  }
 
   function scoreHtml() {
     if (ffa) {
@@ -415,6 +440,7 @@ function Versus(cfg) {
   function onDmg(m) {
     const v = P[m.target]; if (!v) return;
     v.hp = m.hp;
+    const be = bots[m.target]; if (be && !be.dead) { be.hp = Math.max(1, m.hp); be.hitFlash = 0.12; }
     if (m.target === myId) {
       G.hp = Math.max(0, m.hp); G.lastHurt = G.t;
       A.hurt(); if (G.settings.vib) vibrate(90);
@@ -426,6 +452,7 @@ function Versus(cfg) {
   function onKill(m) {
     const v = P[m.target], s = P[m.from]; if (!v || !s) return;
     v.alive = false; v.hp = 0; s.kills = m.kills; v.deaths = (v.deaths || 0) + (m.target === myId ? 0 : 1);
+    const be = bots[m.target]; if (be && !be.dead) damage(be, 1e6, m.head ? 'head' : 'body', null, null);
     if (m.score) score = m.score;
     HUD.killfeed(s.name, m.weapon, v.name, ffa ? (m.from === myId ? 'a' : 'b') : s.team.toLowerCase(), ffa ? (m.target === myId ? 'a' : 'b') : v.team.toLowerCase(), m.head);
     if (m.from === myId) { G.kills++; G.xp += m.head ? 150 : 100; HUD.centerMsg(m.head ? '헤드샷!' : '처치', v.name, 1400); }
@@ -440,6 +467,7 @@ function Versus(cfg) {
   }
   function revive(id) {
     const p = P[id]; if (!p) return; p.alive = true; p.hp = 100;
+    if (p.bot) spawnBot(id);
     if (id === myId) {
       G.dead = false; G.hp = 100; Gun.enabled = true; Gun.refill();
       document.getElementById('deathScreen').classList.add('hidden');
@@ -468,6 +496,9 @@ function Versus(cfg) {
     start() {
       for (const [k, f] of Object.entries(handlers)) Net.on(k, f);
       if (Net.isHost) Net.on('host:hit', hostHit);
+      if (Net.isHost) Net.on('host:bothit', (m, from) => { if (P[m.bot]?.bot) hostHit({ target: from, dmg: Math.min(40, m.dmg | 0), zone: 'body', weapon: 'AI 소총' }, m.bot); });
+      for (const id in P) if (P[id].bot) spawnBot(id);
+      if (Object.values(P).some(p => p.bot && isEnemy(p.id))) setTimeout(() => A.say('적 AI 병력 확인. 가상 병사로 표시된다.'), 2500);
       Net.inGame = true;
       const lo = G.app.loadout();
       Gun.setup([lo[0], lo[1]], { nades: 0 });
@@ -475,12 +506,17 @@ function Versus(cfg) {
       HUD.objective(ffa ? `<b>개인전</b> · ${cfg.goal}킬 선취` : `<b>${mode === 'elim' ? '섬멸전' : '팀 데스매치'}</b> · ${mine().team === 'A' ? '<span style="color:#3aa0ff">알파</span>' : '<span style="color:#ff4646">브라보</span>'} 팀`);
       HUD.centerMsg('전투 개시', ffa ? '모두가 적이다' : '적 팀을 섬멸하라', 2200);
       A.say('전투 개시.'); A.beep(1200, 0.25, 0.15);
-      if (!Det.model) HUD.toast('AI 인식 엔진 로딩 중…', 3000);
+      if (humans && !Det.model) HUD.toast('사람 인식 엔진 로딩 중…', 3000);
       roundStart = 0;
     },
-    stop() { for (const k of Object.keys(handlers)) delete Net.handlers[k]; delete Net.handlers['host:hit']; Net.inGame = false; },
+    stop() { for (const k of Object.keys(handlers)) delete Net.handlers[k]; delete Net.handlers['host:hit']; delete Net.handlers['host:bothit']; Net.inGame = false; },
+    botHitMe(dmg, fromPos, e) {
+      if (G.dead || ended || !e?.botId || !P[e.botId]?.alive) return;
+      HUD.damageDir(relAngle(fromPos));
+      toHost({ t: 'bothit', bot: e.botId, dmg });
+    },
     update(dt, t) {
-      tickDetector(t);
+      if (humans) tickDetector(t);
       if (respawnT > 0) { respawnT -= dt; document.getElementById('respawnIn').textContent = `재투입까지 ${Math.ceil(respawnT)}초`; }
       else if (G.dead && mode === 'elim') document.getElementById('respawnIn').textContent = '다음 라운드를 기다리는 중…';
       HUD.timer((mode === 'elim' ? tLimit - (G.t - roundStart) : tLimit - G.t));
@@ -500,7 +536,7 @@ function Versus(cfg) {
       HUD.scoreBar(scoreHtml());
       // 조준 중인 사람 식별 (주기적)
       idT -= dt;
-      if (idT <= 0) {
+      if (humans && idT <= 0) {
         idT = 0.25;
         aimInfo = personAtCrosshair(0);
         if (aimInfo) {
@@ -514,6 +550,28 @@ function Versus(cfg) {
     fire(w, spread, n) {
       G.shots++;
       if (G.dead || ended) return;
+      const bl = botEntList();
+      if (bl.length) {
+        const mz = W.cam.position.clone().add(new THREE.Vector3(0.12, -0.12, -0.6).applyQuaternion(W.cam.quaternion));
+        const acc = {};
+        for (let i = 0; i < n; i++) {
+          const { origin, dir } = rayFromCam(spread);
+          let h = raycast(bl.map(e => e.obj), origin, dir, 200);
+          const rh = realHit(origin, dir); if (h && rh && rh.dist < h.dist - 0.25) { fxImpact(rh.point, 'dust'); h = null; }
+          if (h) {
+            fxImpact(h.point, 'flesh'); A.impactFlesh(h.dist);
+            const mult = h.zone === 'head' ? w.head : h.zone === 'limb' ? 0.75 : 1;
+            const fall = h.dist > w.range ? Math.max(0.45, 1 - (h.dist - w.range) / (w.range * 1.5)) : 1;
+            const id = h.ent.botId, a = acc[id] || (acc[id] = { dmg: 0, zone: h.zone });
+            a.dmg += w.dmg * mult * fall; if (h.zone === 'head') a.zone = 'head';
+            h.ent.twist = (Math.random() < 0.5 ? -1 : 1) * 0.35; h.ent.flinch = 0.7; h.ent.stagger = 0.3;
+            if (i < 2) fxTracer(mz, h.point);
+          }
+        }
+        const ids = Object.keys(acc);
+        if (ids.length) { for (const id of ids) toHost({ t: 'hit', target: id, dmg: Math.round(acc[id].dmg), zone: acc[id].zone, weapon: w.name }); return; }
+      }
+      if (!humans) return;
       const pxPerDeg = innerHeight / (W.cam.fov || 50);
       let best = null, hits = 0;
       for (let i = 0; i < n; i++) {
@@ -531,27 +589,36 @@ function Versus(cfg) {
       toHost({ t: 'hit', target: target.id, dmg, zone: best.zone, weapon: w.name });
     },
     autoAim() {
-      const want = !!(aimInfo && aimInfo.enemy);
+      const { origin, dir } = rayFromCam(0);
+      const want = !!(aimInfo && aimInfo.enemy) || !!raycast(botEntList().map(e => e.obj), origin, dir, 120);
       if (want && !Gun.trig) { autoHeld = true; Gun.trigger(true); }
       else if (!want && autoHeld) { autoHeld = false; Gun.trigger(false); }
     },
     draw() {
-      for (const p of Det.persons) {
+      for (const p of humans ? Det.persons : []) {
         const pl = p.who ? P[p.who] : null;
         const enemy = pl ? isEnemy(p.who) : true;
         const color = !pl ? '#ffd34d' : ffa ? (enemy ? '#ff4646' : '#3ce08a') : teamColor(pl.team);
         const locked = aimInfo && aimInfo.p === p;
         HUD.personBox(p.box, { color, locked, label: pl ? `${pl.name}${pl.alive ? '' : ' (사망)'}` : '' });
       }
+      // AI 봇 표시
+      let onBot = false;
+      for (const e of botEntList()) {
+        const p = e.obj.position; v3.copy(p); v3.y += 2.0; v3.project(W.cam);
+        if (!(v3.z < 1 && Math.abs(v3.x) < 1 && Math.abs(v3.y) < 1)) HUD.edgeArrow(relAngle(p), '#ff4646');
+        else { const sx = (v3.x + 1) / 2 * innerWidth, sy = (1 - v3.y) / 2 * innerHeight; HUD.hpBar(sx, sy, e.hp / e.max); HUD.worldLabel(sx, sy - 10, e.label, '#ff8a5c'); }
+      }
+      { const { origin, dir } = rayFromCam(0); onBot = !!raycast(botEntList().map(e => e.obj), origin, dir, 150); }
       const sp = Gun.currentSpread() * innerHeight / (W.cam.fov || 50);
-      HUD.setCross(sp, aimInfo ? (aimInfo.enemy === false ? 'friend' : 'enemy') : '');
-      if (!Det.model) HUD.worldLabel(innerWidth / 2, innerHeight * 0.7, Det.err ? 'AI 인식 실패 — 네트워크 확인 후 재시작' : 'AI 인식 엔진 로딩 중…', '#ffd34d');
+      HUD.setCross(sp, onBot ? 'enemy' : aimInfo ? (aimInfo.enemy === false ? 'friend' : 'enemy') : '');
+      if (humans && !Det.model) HUD.worldLabel(innerWidth / 2, innerHeight * 0.7, Det.err ? '사람 인식 실패 — 네트워크 확인 후 재시작' : '사람 인식 엔진 로딩 중…', '#ffd34d');
     },
   };
 
   // 감지된 사람이 누구인지: 생존한 다른 플레이어 중 옷 색이 가장 닮은 사람
   function whoIs(person, strict) {
-    const cands = Object.values(P).filter(p => p.id !== myId && p.alive && !p.left);
+    const cands = Object.values(P).filter(p => p.id !== myId && p.alive && !p.left && !p.bot);
     if (!cands.length) return null;
     const enemies = cands.filter(p => isEnemy(p.id));
     // 적이 한 명뿐이고 아군이 없으면 바로 확정

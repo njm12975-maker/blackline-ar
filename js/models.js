@@ -1,5 +1,6 @@
 // 절차적 3D 모델: 총기, 손, 적 병사, 드론, 중장갑, 표적, 폭탄, 이펙트 텍스처
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from '../lib/RoundedBoxGeometry.js';
 
 // ── 텍스처 ──
 function canvasTex(w, h, draw, repeat = 1) {
@@ -54,8 +55,27 @@ function woodTex() {
 }
 
 export const TEX = {};
+// 높이맵 → 노멀맵 (천 직조, 플라스틱 결)
+function normalTex(size, height, rep = 4, strength = 2.5) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), H = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) H[y * size + x] = height(x, y);
+  const id = g.createImageData(size, size), d = id.data;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const h = (xx, yy) => H[((yy + size) % size) * size + ((xx + size) % size)];
+    const dx = (h(x + 1, y) - h(x - 1, y)) * strength, dy = (h(x, y + 1) - h(x, y - 1)) * strength;
+    const l = Math.hypot(dx, dy, 1), i = (y * size + x) * 4;
+    d[i] = (-dx / l * 0.5 + 0.5) * 255; d[i + 1] = (-dy / l * 0.5 + 0.5) * 255; d[i + 2] = (1 / l * 0.5 + 0.5) * 255; d[i + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); return t;
+}
+const weave = (x, y) => (Math.sin(x * 0.785) * 0.5 + 0.5) * ((Math.floor(y / 4) % 2) ? 1 : 0.3) + (Math.sin(y * 0.785) * 0.5 + 0.5) * ((Math.floor(x / 4) % 2) ? 0.3 : 1) + Math.random() * 0.25;
+const speck = () => Math.random() * 0.6;
 export const MAT = {};
 export function initMaterials() {
+  TEX.nWeave = normalTex(64, weave, 10, 1.6);
+  TEX.nSpeck = normalTex(64, speck, 6, 1.2);
   TEX.camo = camo(['#5d6347', '#3f4430', '#7a7458', '#2a2c22']);
   TEX.camoDark = camo(['#6d7072', '#4b4e52', '#8a8c8e', '#35383c']);
   TEX.vest = grain('#5a5e45', 22, 3);
@@ -63,25 +83,28 @@ export function initMaterials() {
   TEX.wood = woodTex();
   MAT.metal = new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.85, roughness: 0.38 });
   MAT.metalLight = new THREE.MeshStandardMaterial({ color: 0x8c9096, metalness: 0.95, roughness: 0.22 });
-  MAT.poly = new THREE.MeshStandardMaterial({ color: 0x232426, map: TEX.poly, metalness: 0.1, roughness: 0.75 });
+  MAT.poly = new THREE.MeshStandardMaterial({ color: 0x232426, map: TEX.poly, normalMap: TEX.nSpeck, normalScale: new THREE.Vector2(0.35, 0.35), metalness: 0.1, roughness: 0.7 });
   MAT.tan = new THREE.MeshStandardMaterial({ color: 0x8a7a5a, map: TEX.poly, metalness: 0.1, roughness: 0.8 });
   MAT.wood = new THREE.MeshStandardMaterial({ map: TEX.wood, metalness: 0, roughness: 0.55 });
-  MAT.glove = new THREE.MeshStandardMaterial({ color: 0x2b2a26, map: TEX.poly, roughness: 0.9 });
-  MAT.sleeve = new THREE.MeshStandardMaterial({ map: TEX.camo, roughness: 0.95 });
+  MAT.glove = new THREE.MeshStandardMaterial({ color: 0x2b2a26, map: TEX.poly, normalMap: TEX.nWeave, roughness: 0.85 });
+  MAT.sleeve = new THREE.MeshStandardMaterial({ map: TEX.camo, normalMap: TEX.nWeave, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.95 });
   MAT.glass = new THREE.MeshStandardMaterial({ color: 0x6fa9ff, metalness: 0.9, roughness: 0.05, transparent: true, opacity: 0.35 });
   MAT.red = new THREE.MeshBasicMaterial({ color: 0xff2020 });
   MAT.brass = new THREE.MeshStandardMaterial({ color: 0xc8a04a, metalness: 1, roughness: 0.3 });
-  MAT.uniform = new THREE.MeshStandardMaterial({ map: TEX.camoDark, roughness: 0.95 });
-  MAT.vest = new THREE.MeshStandardMaterial({ map: TEX.vest, roughness: 0.9 });
+  MAT.uniform = new THREE.MeshStandardMaterial({ map: TEX.camoDark, normalMap: TEX.nWeave, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.95 });
+  MAT.vest = new THREE.MeshStandardMaterial({ map: TEX.vest, normalMap: TEX.nWeave, normalScale: new THREE.Vector2(1, 1), roughness: 0.9 });
+  MAT.strap = new THREE.MeshStandardMaterial({ color: 0x2a2b22, normalMap: TEX.nWeave, roughness: 0.9 });
+  MAT.pad = new THREE.MeshStandardMaterial({ color: 0x1e1f1d, roughness: 0.6, metalness: 0.1 });
+  MAT.patch = new THREE.MeshStandardMaterial({ color: 0x8a1010, emissive: 0xff2200, emissiveIntensity: 0.25, roughness: 0.8 });
   MAT.skin = new THREE.MeshStandardMaterial({ color: 0x2e2e30, roughness: 0.95 }); // 발라클라바
   MAT.boot = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7 });
-  MAT.helmet = new THREE.MeshStandardMaterial({ map: TEX.camoDark, roughness: 0.8 });
+  MAT.helmet = new THREE.MeshStandardMaterial({ map: TEX.camoDark, normalMap: TEX.nSpeck, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.75 });
   MAT.visor = new THREE.MeshStandardMaterial({ color: 0x110000, emissive: 0xff2a00, emissiveIntensity: 1.6, roughness: 0.2, metalness: 0.5 });
   MAT.armor = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.8, roughness: 0.35 });
   MAT.led = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
   MAT.ledG = new THREE.MeshBasicMaterial({ color: 0x40ff80 });
   MAT.paper = new THREE.MeshStandardMaterial({ map: targetTex(), roughness: 1 });
-  MAT.shadow = new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false, opacity: 0.55 });
+  MAT.shadow = new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false, opacity: 0.4 });
   TEX.flash = flashTex(); TEX.smoke = smokeTex(); TEX.spark = sparkTex(); TEX.blood = bloodTex();
 }
 
@@ -139,8 +162,12 @@ function bloodTex() {
 }
 
 // ── 기본 도형 헬퍼 ──
+const geoCache = new Map();
 function box(p, w, h, d, m, x = 0, y = 0, z = 0, bevel = true) {
-  const geo = new THREE.BoxGeometry(w, h, d);
+  const r = bevel ? Math.min(w, h, d) * 0.22 : 0;
+  const key = [w, h, d, r].map(v => v.toFixed(4)).join();
+  let geo = geoCache.get(key);
+  if (!geo) { geo = r > 0.0008 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d); geoCache.set(key, geo); }
   const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); p.add(me); return me;
 }
 function cyl(p, r, len, m, x = 0, y = 0, z = 0, axis = 'z', seg = 16, r2) {
@@ -281,49 +308,73 @@ function limb(parent, r, len, mat, zone) {
   pivot.userData.len = len + r * 2;
   return pivot;
 }
+const Z = (m, z) => { m.userData.zone = z; return m; };
 export function buildSoldier({ teamColor = 0xff3b30, heavy = false, gun = 'rifle' } = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body); body.position.y = 0.95;
   const S = heavy ? 1.22 : 1;
   body.scale.setScalar(S);
-  const uni = MAT.uniform, vest = heavy ? MAT.armor : MAT.vest;
-  // 골반 / 몸통
-  const hips = cap(body, 0.15, 0.12, uni, 0, 0, 0); hips.rotation.z = Math.PI / 2; hips.userData.zone = 'body';
+  const uni = MAT.uniform, vest = heavy ? MAT.armor : MAT.vest, bz = heavy ? 'armor' : 'body';
+  // 골반 · 벨트
+  Z(cap(body, 0.15, 0.12, uni, 0, 0, 0), 'body').rotation.z = Math.PI / 2;
+  const belt = Z(box(body, 0.36, 0.06, 0.24, MAT.strap, 0, 0.04, 0), 'body');
+  Z(box(body, 0.08, 0.1, 0.06, MAT.strap, 0.15, -0.02, 0.1), 'body');  // 권총집
+  Z(box(body, 0.07, 0.08, 0.05, MAT.strap, -0.14, 0, 0.11), 'body');   // 파우치
+  // 몸통
   const torso = new THREE.Group(); torso.position.y = 0.08; body.add(torso);
-  const chest = cap(torso, 0.17, 0.3, uni, 0, 0.25, 0); chest.scale.set(1.05, 1, 0.7); chest.userData.zone = 'body';
-  const v = box(torso, 0.36, 0.38, 0.25, vest, 0, 0.27, 0); v.userData.zone = heavy ? 'armor' : 'body';
-  for (let i = -1; i <= 1; i++) { const p = box(torso, 0.09, 0.1, 0.05, vest, i * 0.11, 0.17, 0.14); p.userData.zone = heavy ? 'armor' : 'body'; }
-  if (heavy) { const sh = box(torso, 0.56, 0.12, 0.3, MAT.armor, 0, 0.46, 0); sh.userData.zone = 'armor'; }
-  // 팀 완장
-  const band = cyl(torso, 0.07, 0.05, new THREE.MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 0.35 }), 0.24, 0.36, 0, 'y'); band.userData.zone = 'body';
-  // 머리
+  const chest = Z(cap(torso, 0.17, 0.3, uni, 0, 0.25, 0), 'body'); chest.scale.set(1.05, 1, 0.7);
+  Z(box(torso, 0.37, 0.4, 0.26, vest, 0, 0.27, 0), bz);
+  // 탄창 파우치 3개 + 무전기 + 안테나
+  for (let i = -1; i <= 1; i++) { Z(box(torso, 0.085, 0.12, 0.055, vest, i * 0.1, 0.15, 0.145), bz); Z(box(torso, 0.07, 0.035, 0.05, MAT.metal, i * 0.1, 0.225, 0.145), bz); }
+  Z(box(torso, 0.08, 0.14, 0.05, MAT.pad, 0.13, 0.36, 0.14), bz);
+  const ant = cyl(torso, 0.004, 0.35, MAT.pad, -0.12, 0.62, -0.12, 'y'); ant.rotation.z = 0.15;
+  // 어깨끈 · 배낭
+  for (const x of [-0.11, 0.11]) Z(box(torso, 0.06, 0.04, 0.3, MAT.strap, x, 0.47, 0), bz);
+  Z(box(torso, 0.3, 0.34, 0.14, MAT.vest, 0, 0.27, -0.19), 'body');
+  Z(box(torso, 0.26, 0.08, 0.12, MAT.strap, 0, 0.47, -0.18), 'body');
+  if (heavy) { Z(box(torso, 0.6, 0.14, 0.32, MAT.armor, 0, 0.46, 0), 'armor'); Z(box(torso, 0.4, 0.3, 0.05, MAT.armor, 0, 0.28, 0.16), 'armor'); }
+  // 팀 완장 · 부대 패치
+  const bandM = new THREE.MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 0.35, roughness: 0.7 });
+  Z(cyl(torso, 0.068, 0.05, bandM, 0.245, 0.36, 0, 'y'), 'body');
+  Z(box(torso, 0.012, 0.06, 0.06, MAT.patch, -0.252, 0.4, 0), 'body');
+  // 목 · 머리
   const neck = new THREE.Group(); neck.position.y = 0.58; torso.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 12), MAT.skin); head.position.y = 0.11; head.scale.set(0.9, 1.05, 1); head.userData.zone = 'head'; neck.add(head);
-  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), heavy ? MAT.armor : MAT.helmet);
-  helm.position.y = 0.14; helm.userData.zone = 'head'; neck.add(helm);
-  const visor = box(neck, 0.18, heavy ? 0.07 : 0.045, 0.04, heavy ? MAT.visor : MAT.glass, 0, heavy ? 0.1 : 0.13, 0.105);
-  visor.userData.zone = heavy ? 'weak' : 'head';
-  if (!heavy) { const goggle = box(neck, 0.17, 0.05, 0.04, new THREE.MeshStandardMaterial({ color: 0x0a0a0a, metalness: 0.6, roughness: 0.2 }), 0, 0.13, 0.1); goggle.userData.zone = 'head'; }
-  // 팔
+  const head = Z(new THREE.Mesh(new THREE.SphereGeometry(0.115, 20, 14), MAT.skin), 'head'); head.position.y = 0.11; head.scale.set(0.9, 1.05, 1); neck.add(head);
+  const helm = Z(new THREE.Mesh(new THREE.SphereGeometry(0.142, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), heavy ? MAT.armor : MAT.helmet), 'head');
+  helm.position.y = 0.14; neck.add(helm);
+  const rim = Z(new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.012, 6, 24), heavy ? MAT.armor : MAT.helmet), 'head'); rim.rotation.x = Math.PI / 2; rim.position.y = 0.155; neck.add(rim);
+  for (const x of [-0.135, 0.135]) Z(box(neck, 0.02, 0.03, 0.12, MAT.metal, x, 0.19, 0.0), 'head'); // 헬멧 레일
+  if (!heavy) {
+    Z(box(neck, 0.05, 0.04, 0.03, MAT.metal, 0, 0.27, 0.12), 'head');  // 야시경 마운트
+    const goggle = Z(box(neck, 0.17, 0.05, 0.04, new THREE.MeshStandardMaterial({ color: 0x0a0a0a, metalness: 0.7, roughness: 0.15 }), 0, 0.13, 0.1), 'head');
+    Z(box(neck, 0.2, 0.012, 0.012, MAT.strap, 0, 0.13, 0.04), 'head');
+  } else Z(box(neck, 0.19, 0.075, 0.045, MAT.visor, 0, 0.11, 0.108), 'weak');
+  // 팔 (팔꿈치 보호대 · 장갑)
   const armR = limb(torso, 0.05, 0.24, uni, 'limb'); armR.position.set(-0.22, 0.48, 0);
   const foreR = limb(armR, 0.045, 0.22, uni, 'limb'); foreR.position.y = -0.32;
   const armL = limb(torso, 0.05, 0.24, uni, 'limb'); armL.position.set(0.22, 0.48, 0);
   const foreL = limb(armL, 0.045, 0.22, uni, 'limb'); foreL.position.y = -0.32;
-  // 다리
+  for (const f of [foreR, foreL]) { Z(box(f, 0.09, 0.07, 0.1, MAT.pad, 0, -0.01, 0.01), 'limb'); Z(box(f, 0.07, 0.09, 0.07, MAT.glove, 0, -0.33, 0), 'limb'); }
+  // 다리 (무릎 보호대 · 전투화)
   const legR = limb(body, 0.07, 0.34, uni, 'limb'); legR.position.set(-0.1, -0.04, 0);
   const shinR = limb(legR, 0.06, 0.34, uni, 'limb'); shinR.position.y = -0.46;
   const legL = limb(body, 0.07, 0.34, uni, 'limb'); legL.position.set(0.1, -0.04, 0);
   const shinL = limb(legL, 0.06, 0.34, uni, 'limb'); shinL.position.y = -0.46;
-  for (const s of [shinR, shinL]) { const b = box(s, 0.11, 0.08, 0.2, MAT.boot, 0, -0.46, 0.04); b.userData.zone = 'limb'; }
-  // 소총 (적 총구 +Z 방향 = 플레이어 쪽)
+  for (const s of [shinR, shinL]) {
+    Z(box(s, 0.12, 0.12, 0.08, MAT.pad, 0, 0.0, 0.06), 'limb');
+    Z(box(s, 0.11, 0.08, 0.22, MAT.boot, 0, -0.46, 0.04), 'limb');
+    Z(box(s, 0.12, 0.025, 0.24, MAT.pad, 0, -0.5, 0.04), 'limb');
+  }
+  for (const l of [legR, legL]) Z(box(l, 0.06, 0.12, 0.1, MAT.strap, l === legR ? -0.07 : 0.07, -0.2, 0.0), 'limb'); // 허벅지 파우치
+  // 소총 (총구 +Z = 플레이어 쪽)
   const rifle = buildGun(gun === 'sniper' ? 'sniper' : gun === 'lmg' ? 'lmg' : gun === 'smg' ? 'smg' : 'rifle');
   rifle.rotation.y = Math.PI; rifle.position.set(-0.05, 0.3, 0.32); rifle.scale.setScalar(heavy ? 1.1 : 1);
   torso.add(rifle);
-  // 조준 자세
   armR.rotation.set(-1.15, 0, 0.15); foreR.rotation.x = -0.4;
   armL.rotation.set(-1.3, 0, -0.55); foreL.rotation.x = -0.35;
-  // 그림자
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), MAT.shadow); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; sh.scale.setScalar(0.9 * S); root.add(sh);
+  // 접지 그림자
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), MAT.shadow); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; sh.scale.setScalar(0.8 * S); root.add(sh);
+  root.traverse(o => { if (o.isMesh && o !== sh) o.castShadow = true; });
   root.userData.parts = { body, torso, neck, armR, armL, foreR, foreL, legR, legL, shinR, shinL, rifle, shadow: sh };
   root.userData.muzzle = rifle.getObjectByName('muzzle');
   return root;
@@ -351,19 +402,38 @@ export function buildDrone({ kamikaze = false } = {}) {
   if (kamikaze) { for (let i = -1; i <= 1; i += 2) cyl(g, 0.035, 0.22, new THREE.MeshStandardMaterial({ color: 0x556b2f }), i * 0.08, -0.1, 0, 'z').userData.zone = 'body'; }
   else { const gun = cyl(g, 0.015, 0.2, MAT.metal, 0, -0.08, 0.15, 'z'); g.userData.muzzle = mount(g, 'muzzle', 0, -0.08, 0.26); }
   g.userData.rotors = rotors; g.userData.led = led;
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
 
-export function buildTarget() {
+export function buildTarget({ rail = 0 } = {}) {
   const g = new THREE.Group();
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.9), MAT.paper); board.position.y = 1.35; g.add(board);
-  board.userData.zone = 'body';
-  const hz = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16), new THREE.MeshBasicMaterial({ visible: false })); hz.position.set(0, 1.35 + 0.45 - 0.18, 0.002); hz.userData.zone = 'head'; g.add(hz);
-  const back = box(g, 0.62, 0.92, 0.02, MAT.wood, 0, 1.35, -0.012); back.userData.zone = 'body';
-  for (const x of [-0.25, 0.25]) { cyl(g, 0.02, 0.95, MAT.wood, x, 0.45, -0.02, 'y'); }
-  box(g, 0.8, 0.05, 0.3, MAT.wood, 0, 0.025, -0.02);
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.6), MAT.shadow); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; g.add(sh);
+  // 바닥 받침 / 레일
+  box(g, 0.9, 0.08, 0.36, MAT.metal, 0, 0.04, 0);
+  box(g, 0.12, 0.12, 0.2, new THREE.MeshStandardMaterial({ color: 0xc8a020, roughness: 0.6 }), 0.33, 0.1, 0); // 노란 작동기
+  if (rail) {
+    const r = box(g, rail * 2 + 1, 0.04, 0.08, MAT.metal, 0, 0.02, 0.2, false); r.userData.rail = true;
+    const r2 = r.clone(); r2.position.z = -0.2; g.add(r2);
+  }
+  // 경첩 피벗 — 쓰러지고 일어서는 축
+  const pivot = new THREE.Group(); pivot.position.y = 0.1; g.add(pivot);
+  for (const x of [-0.26, 0.26]) cyl(pivot, 0.018, 0.92, MAT.metal, x, 0.46, -0.02, 'y');
+  const back = Z(box(pivot, 0.64, 0.94, 0.03, MAT.wood, 0, 1.25, -0.02), 'body');
+  const board = Z(new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.9), MAT.paper), 'body'); board.position.set(0, 1.25, 0.0); pivot.add(board);
+  const hz = Z(new THREE.Mesh(new THREE.CircleGeometry(0.1, 16), new THREE.MeshBasicMaterial({ visible: false })), 'head'); hz.position.set(0, 1.25 + 0.45 - 0.18, 0.003); pivot.add(hz);
+  // 명중 시 붙는 탄흔
+  const holes = new THREE.Group(); pivot.add(holes);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.6), MAT.shadow); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; g.add(sh);
+  g.traverse(o => { if (o.isMesh && o !== sh) o.castShadow = true; });
+  g.userData.pivot = pivot; g.userData.holes = holes;
   return g;
+}
+const holeMat = () => new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.85 });
+export function addHole(target, worldPoint) {
+  const holes = target.userData.holes; if (!holes || holes.children.length > 25) return;
+  const p = holes.worldToLocal(worldPoint.clone());
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.012, 8), holeMat()); m.position.set(p.x, p.y, 0.004); holes.add(m);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.012, 0.022, 10), new THREE.MeshBasicMaterial({ color: 0x5a4a30, transparent: true, opacity: 0.5 })); ring.position.copy(m.position); holes.add(ring);
 }
 
 export function buildBomb() {
@@ -376,6 +446,7 @@ export function buildBomb() {
   wc.forEach((c, i) => { const w = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.007, 6, 16, Math.PI), new THREE.MeshStandardMaterial({ color: c })); w.position.set(-0.15 + i * 0.1, 0.33, 0.16); w.rotation.y = Math.PI / 2; g.add(w); });
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), MAT.led); led.position.set(0.2, 0.3, 0.17); g.add(led);
   g.userData.led = led; g.userData.digits = digits;
+  g.traverse(o => { if (o.isMesh && o.material !== MAT.shadow) o.castShadow = true; });
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.7), MAT.shadow); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.005; g.add(sh);
   return g;
 }

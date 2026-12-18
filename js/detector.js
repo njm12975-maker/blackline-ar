@@ -11,7 +11,9 @@ export async function loadDetector(onStatus) {
     await waitFor(() => window.tf && window.cocoSsd);
     try { await tf.setBackend('webgl'); } catch (e) {}
     await tf.ready();
-    Det.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    // 앱/폴더에 내장된 모델 우선, 없으면 인터넷에서
+    try { Det.model = await cocoSsd.load({ base: 'lite_mobilenet_v2', modelUrl: new URL('lib/model/model.json', location.href).href }); }
+    catch (e) { Det.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' }); }
     // 워밍업
     const c = document.createElement('canvas'); c.width = 300; c.height = 300;
     await Det.model.detect(c);

@@ -76,9 +76,11 @@
     <label>닉네임 <input id="setName" maxlength="12" autocomplete="off"></label>
     <label>조준 감도 (드래그) <input id="setSens" type="range" min="0.3" max="3" step="0.1"></label>
     <label>효과음 볼륨 <input id="setVol" type="range" min="0" max="1" step="0.05"></label>
-    <label>음성 브리핑 <select id="setVoice"><option value="1">켜기</option><option value="0">끄기</option></select></label>
+    <label>음악 볼륨 (로비) <input id="setMus" type="range" min="0" max="1" step="0.05"></label>
+    <label>무전 자막 전자음 <select id="setVoice"><option value="1">켜기</option><option value="0">끄기</option></select></label>
     <label>진동 <select id="setVib"><option value="1">켜기</option><option value="0">끄기</option></select></label>
     <label>자동 사격 (적 조준 시) <select id="setAuto"><option value="0">끄기</option><option value="1">켜기</option></select></label>
+    <label>실제 공간 AR (바닥·사물 인식) <select id="setXR"><option value="1">켜기</option><option value="0">끄기</option></select></label>
     <button class="btn" id="btnCalib">자이로 방향 재설정</button>
   </div>
 </section>
@@ -123,8 +125,8 @@
     </div>
     <div class="lobby-right">
       <div class="teams">
-        <div class="team ta"><h4>알파 팀</h4><ul id="teamA"></ul><button class="btn sm" data-team="A">알파 합류</button></div>
-        <div class="team tb"><h4>브라보 팀</h4><ul id="teamB"></ul><button class="btn sm" data-team="B">브라보 합류</button></div>
+        <div class="team ta"><h4>알파 팀</h4><ul id="teamA"></ul><div class="team-btns"><button class="btn sm" data-team="A">알파 합류</button><button class="btn sm bot-add" data-bot="A">+ AI 추가</button></div></div>
+        <div class="team tb"><h4>브라보 팀</h4><ul id="teamB"></ul><div class="team-btns"><button class="btn sm" data-team="B">브라보 합류</button><button class="btn sm bot-add" data-bot="B">+ AI 추가</button></div></div>
       </div>
       <div class="lobby-actions">
         <button class="btn" id="btnReady">준비</button>
@@ -182,6 +184,8 @@
     <div id="center-msg"></div>
     <div id="toast"></div>
     <div id="tutBox"></div>
+    <div id="xrScan" class="hidden"><div class="xr-ico"></div><b>실제 공간 인식 중</b><p>폰을 천천히 좌우로 움직이며 <b>바닥</b>을 비추세요.<br>초록 원이 바닥에 붙으면 작전이 시작됩니다.</p></div>
+    <div id="comms"><b>오버로드</b><p></p></div>
     <div id="progressRing"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/></svg><span></span></div>
 
     <!-- 터치 컨트롤 -->

@@ -258,3 +258,33 @@ input,select{font:16px var(--k);color:var(--ink);background:#151b20;border:1px s
   .reg{padding:6px} .reg video{width:72px;height:54px} .reg p{display:none}
   .armory,.chapters{height:calc(100% - 54px)}
 }
+
+/* 무전 자막 */
+#comms{position:absolute;left:calc(122px + var(--sl));bottom:calc(36px + var(--sb));width:min(330px,38vw);pointer-events:none;
+  background:linear-gradient(90deg,rgba(4,10,8,.88),rgba(4,10,8,.6));border-left:3px solid #3ce08a;padding:6px 12px 8px;
+  opacity:0;transform:translateX(-12px);transition:opacity .2s,transform .2s;font-family:var(--k)}
+#comms.on{opacity:1;transform:none}
+#comms b{display:block;font:700 12px var(--f);letter-spacing:.12em;color:#3ce08a}
+#comms b::before{content:"● ";animation:blink 1s steps(2) infinite}
+#comms p{margin:2px 0 0;font-size:13.5px;line-height:1.4;color:#e8fff2;text-shadow:0 1px 2px #000}
+.caret{display:inline-block;width:7px;height:1em;vertical-align:-2px;background:currentColor;margin-left:2px;animation:blink .5s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+#bfText{min-height:5.8em}
+
+.team-btns{display:flex;gap:6px}.team-btns .btn{flex:1}
+.bot-add{border-color:#ffd34d88!important;color:#ffd34d}
+#vsLobby.ffa .team .bot-add{display:block}
+#vsLobby.guest .bot-add{display:none!important}
+#vsLobby.ffa .ta .team-btns [data-team]{display:none}
+.lobby-right li .rm{margin-left:6px;background:none;border:1px solid #ff464688;color:#ff8080;border-radius:4px;font-size:11px;padding:0 6px;cursor:pointer}
+.lobby-right li.bot span:first-child{color:#ffd34d}
+
+/* 실제 공간 AR(WebXR) */
+#game.xr, html.xr-on, html.xr-on body{background:transparent!important}
+#game.xr #cam, #game.xr #gl{display:none}
+#xrScan{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;background:rgba(4,10,8,.78);border:1px solid #3ce08a88;
+  border-radius:12px;padding:16px 22px;pointer-events:none;max-width:min(420px,80vw)}
+#xrScan > b{display:block;font:700 15px var(--f);letter-spacing:.12em;color:#3ce08a;margin:6px 0}
+#xrScan p{margin:0;font-size:14px;line-height:1.5;color:#e8fff2}
+#xrScan .xr-ico{width:46px;height:46px;margin:0 auto;border:3px solid #3ce08a;border-radius:50%;transform:perspective(80px) rotateX(60deg);animation:xrpulse 1.4s ease-in-out infinite}
+@keyframes xrpulse{50%{transform:perspective(80px) rotateX(60deg) scale(1.25);opacity:.5}}

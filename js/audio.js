@@ -86,59 +86,34 @@ function grit() {
   return shaper;
 }
 
-// 총성 프로파일
-//  crack: 크랙 하이패스 주파수, body: 바디 대역 중심, bodyDur: 바디 길이, thump: 저역 시작 Hz
-//  power: 전체 세기, tail: 잔향 비율, mech: 노리쇠 기계음
-export const GUN_SFX = {
-  rifle:   { crack: 2600, body: 1100, bodyDur: 0.16, thump: 140, power: 1.0, tail: 1.0, mech: 0.35 },
-  ak:      { crack: 2100, body: 820,  bodyDur: 0.2,  thump: 120, power: 1.1, tail: 1.1, mech: 0.4 },
-  smg:     { crack: 3000, body: 1500, bodyDur: 0.1,  thump: 170, power: 0.75, tail: 0.7, mech: 0.3 },
-  pistol:  { crack: 3200, body: 1300, bodyDur: 0.11, thump: 180, power: 0.7, tail: 0.8, mech: 0.45 },
-  shotgun: { crack: 1500, body: 600,  bodyDur: 0.3,  thump: 90,  power: 1.35, tail: 1.4, mech: 0 },
-  sniper:  { crack: 1800, body: 700,  bodyDur: 0.34, thump: 80,  power: 1.5, tail: 1.8, mech: 0 },
-  lmg:     { crack: 2200, body: 900,  bodyDur: 0.18, thump: 115, power: 1.15, tail: 1.1, mech: 0.3 },
-};
+// 총성: gunsfx.js에서 총기별로 미리 합성한 버퍼를 재생
+import { buildBank, specOf } from './gunsfx.js';
+let bank = null;
+export const GUN_SFX = { rifle: 1, ak: 1, smg: 1, shotgun: 1, sniper: 1, lmg: 1, pistol: 1, deagle: 1 };
+function playShot(kind, { gain = 1, delay = 0, lp = 0, pan = 0, rev = 1 } = {}) {
+  if (!bank) bank = buildBank(ctx);
+  const vs = bank[kind] || bank.rifle, sp = specOf(kind);
+  const src = ctx.createBufferSource(); src.buffer = vs[Math.floor(Math.random() * vs.length)];
+  src.playbackRate.value = R(0.97, 1.03);
+  let node = src;
+  if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; node.connect(f); node = f; }
+  const g = ctx.createGain(); g.gain.value = sp.gain * gain; node.connect(g);
+  const pn = ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(pn); pn.connect(master);
+  const s = ctx.createGain(); s.gain.value = 0.45 * sp.rev * rev; g.connect(s); s.connect(revSend);
+  src.start(ctx.currentTime + 0.002 + delay);
+}
 
 // 플레이어 본인 총성 (가까움, 풀레인지)
 export function gunshot(kind = 'rifle') {
   if (!ctx) return;
-  const p = GUN_SFX[kind] || GUN_SFX.rifle;
-  const t = ctx.currentTime + 0.002, k = R(0.94, 1.06), P = p.power;
-  const send = ctx.createGain(); send.gain.value = 0.9 * p.tail; send.connect(revSend);
-  const dry = ctx.createGain(); dry.gain.value = 1; dry.connect(master); dry.connect(send);
-  // 1) 초음속 크랙 — 아주 짧고 날카로움
-  noise(t, 0.012, { type: 'highpass', f: p.crack * k, q: 0.7, gain: 1.6 * P, decay: 0.012, dest: dry });
-  // 2) 화약 폭발 바디 — 왜곡으로 거친 질감
-  const g = grit();
-  noise(t, p.bodyDur, { type: 'bandpass', f: p.body * k, q: 0.9, gain: 2.2 * P, attack: 0.001, decay: p.bodyDur, dest: g, f2: p.body * 0.45 });
-  noise(t, p.bodyDur * 1.4, { type: 'lowpass', f: 2400, gain: 0.9 * P, decay: p.bodyDur * 1.3, dest: dry, f2: 300 });
-  // 3) 가슴을 치는 저역
-  tone(t, 0.16 + p.bodyDur * 0.4, { f: p.thump * k, f2: 38, gain: 1.1 * P, dest: dry });
-  tone(t, 0.07, { f: p.thump * 2.1 * k, f2: 60, type: 'triangle', gain: 0.35 * P, dest: dry });
-  // 4) 노리쇠 왕복음
-  if (p.mech) {
-    noise(t + 0.028, 0.02, { type: 'highpass', f: 4500, gain: 0.35 * p.mech, decay: 0.02 });
-    tone(t + 0.03, 0.04, { f: 2300 * k, type: 'square', gain: 0.03 * p.mech });
-    noise(t + 0.055, 0.018, { type: 'bandpass', f: 3000, q: 3, gain: 0.3 * p.mech, decay: 0.018 });
-  }
-  // 5) 원거리 슬랩백 (도심 반향)
-  noise(t + 0.09 + Math.random() * 0.05, 0.35 * p.tail, { type: 'lowpass', f: 900, gain: 0.22 * P * p.tail, attack: 0.01, decay: 0.35 * p.tail, dest: send });
+  playShot(kind);
 }
 
-// 적/상대 총성 — 거리와 방향 반영
+// 적/상대 총성 — 거리 지연(음속), 고역 감쇠, 방향
 export function remoteShot(kind = 'rifle', dist = 15, pan = 0) {
   if (!ctx) return;
-  const p = GUN_SFX[kind] || GUN_SFX.rifle;
-  const t = ctx.currentTime + Math.min(dist / 343, 0.25); // 음속 지연
   const att = Math.min(1, 6 / Math.max(dist, 3));
-  const pn = ctx.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan));
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000 * att + 900;
-  const g = ctx.createGain(); g.gain.value = att * 0.9;
-  g.connect(lp); lp.connect(pn); pn.connect(master);
-  const s = ctx.createGain(); s.gain.value = (1 - att) * 0.9 + 0.25; s.connect(revSend); g.connect(s);
-  noise(t, 0.01, { type: 'highpass', f: p.crack, gain: 1.2 * att, decay: 0.01, dest: g });
-  noise(t, p.bodyDur * 1.3, { type: 'bandpass', f: p.body * 0.8, q: 0.8, gain: 1.6, decay: p.bodyDur * 1.2, dest: g, f2: p.body * 0.35 });
-  tone(t, 0.18, { f: p.thump * 0.9, f2: 40, gain: 0.7, dest: g });
+  playShot(kind, { gain: 0.25 + att * 0.6, delay: Math.min(dist / 343, 0.25), lp: 2500 + 9000 * att, pan, rev: 1.6 - att * 0.6 });
 }
 
 // 총알이 귀 옆을 스치는 소리
@@ -297,18 +272,30 @@ export function droneHum() { // 드론 루프 — {stop, set(dist,pan)}
   };
 }
 
-// 음성 브리핑 (한국어 TTS)
-let voiceOn = true;
-export function setVoice(v) { voiceOn = v; }
-export function say(text, rate = 1.08) {
-  if (!voiceOn || !('speechSynthesis' in window)) return;
-  try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ko-KR'; u.rate = rate; u.pitch = 0.85; u.volume = 1;
-    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('ko'));
-    if (v) u.voice = v;
-    radio();
-    speechSynthesis.speak(u);
-  } catch (e) {}
+// 무전 자막: 음성 대신 자막이 타자기처럼 나오며 '띠리리리' 전자음
+let commsOn = true, onSay = null;
+export function setVoice(v) { commsOn = v; }      // 설정: 무전 전자음 켜기/끄기
+export function setSayHandler(fn) { onSay = fn; }
+export function say(text, who) { onSay?.(text, who); }
+let lastBlip = 0;
+export function blip(ch) { // 글자 하나 = 짧은 전자음
+  if (!ctx || !commsOn) return;
+  const t = ctx.currentTime;
+  if (t - lastBlip < 0.028) return; lastBlip = t;
+  const pitches = [1880, 2100, 2350, 1980];
+  const f = pitches[(ch ? ch.charCodeAt(0) : Math.random() * 4 | 0) % pitches.length];
+  tone(t, 0.022, { f, type: 'square', gain: 0.035, attack: 0.001 });
 }
+export function commsOpen() { // 무전 연결 '삐빅'
+  if (!ctx || !commsOn) return;
+  const t = ctx.currentTime;
+  tone(t, 0.05, { f: 1400, type: 'square', gain: 0.05 }); tone(t + 0.06, 0.07, { f: 2200, type: 'square', gain: 0.05 });
+  noise(t, 0.12, { type: 'bandpass', f: 2600, q: 0.9, gain: 0.05, decay: 0.12, curve: 'lin' });
+}
+export function commsClose() {
+  if (!ctx || !commsOn) return;
+  const t = ctx.currentTime;
+  tone(t, 0.05, { f: 2200, type: 'square', gain: 0.04 }); tone(t + 0.055, 0.06, { f: 1300, type: 'square', gain: 0.04 });
+  noise(t + 0.02, 0.1, { type: 'bandpass', f: 2200, q: 0.8, gain: 0.04, decay: 0.1, curve: 'lin' });
+}
+export const audioCtx = () => ctx;

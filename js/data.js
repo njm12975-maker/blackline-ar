@@ -17,7 +17,7 @@ export const WEAPONS = {
           reload: 4.6, recoil: 0.7, spread: 2, ads: 1.5, modes: ['AUTO'], unlock: 3 },
   p226: { name: 'P226', cls: '권총', slot: 2, sfx: 'pistol', model: 'pistol', rpm: 400, dmg: 28, head: 2, range: 20, mag: 15, reserve: 75,
           reload: 1.5, recoil: 1.2, spread: 1.2, ads: 1.25, modes: ['SEMI'], unlock: 0 },
-  deag: { name: '데저트 이글', cls: '권총', slot: 2, sfx: 'sniper', model: 'deagle', rpm: 180, dmg: 58, head: 2.2, range: 30, mag: 7, reserve: 35,
+  deag: { name: '데저트 이글', cls: '권총', slot: 2, sfx: 'deagle', model: 'deagle', rpm: 180, dmg: 58, head: 2.2, range: 30, mag: 7, reserve: 35,
           reload: 1.9, recoil: 3.4, spread: 1.6, ads: 1.3, modes: ['SEMI'], unlock: 2 },
 };
 

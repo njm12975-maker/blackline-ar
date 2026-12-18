@@ -1,9 +1,10 @@
 // 3D 렌더링: 현실 카메라 위에 투명하게 합성되는 월드 + 1인칭 무기 레이어 + 이펙트
 import * as THREE from 'three';
-import { AR, fovs } from './ar.js';
+import { AR, XR, fovs } from './ar.js';
 import { TEX, MAT, initMaterials, buildGrenade } from './models.js';
 
-export const FLOOR = -1.45; // 폰 높이 기준 바닥(약 1.45m 아래)
+export let FLOOR = -1.45; // 폰 높이 기준 바닥(약 1.45m 아래). 실제 공간 AR에서는 인식된 바닥 높이
+export function setFloor(y) { FLOOR = y; if (W.ground) W.ground.position.y = y; }
 export const W = {};
 
 export function initScene(canvas) {
@@ -14,13 +15,21 @@ export function initScene(canvas) {
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
   r.autoClear = false;
+  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
   W.r = r;
   W.scene = new THREE.Scene();
   W.cam = new THREE.PerspectiveCamera(50, 1, 0.05, 400);
   W.scene.add(W.cam);
   W.hemi = new THREE.HemisphereLight(0xdde8ff, 0x3a3226, 1.2); W.scene.add(W.hemi);
-  W.sun = new THREE.DirectionalLight(0xfff1dd, 2.2); W.sun.position.set(3, 8, 2); W.scene.add(W.sun);
+  W.sun = new THREE.DirectionalLight(0xfff1dd, 2.2); W.sun.position.set(9, 18, 6); W.scene.add(W.sun); W.scene.add(W.sun.target);
+  // 실제 그림자: 현실 바닥 위에 그림자만 그리는 투명 평면
+  W.sun.castShadow = true;
+  const sc = W.sun.shadow.camera; sc.left = sc.bottom = -32; sc.right = sc.top = 32; sc.near = 1; sc.far = 70;
+  W.sun.shadow.mapSize.set(2048, 2048); W.sun.shadow.bias = -0.0006; W.sun.shadow.normalBias = 0.02; W.sun.shadow.radius = 3;
+  W.ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), new THREE.ShadowMaterial({ opacity: 0.42, color: 0x0a0806 }));
+  W.ground.rotation.x = -Math.PI / 2; W.ground.position.y = FLOOR; W.ground.receiveShadow = true; W.scene.add(W.ground);
   W.flash = new THREE.PointLight(0xffa040, 0, 6, 2); W.scene.add(W.flash);
+  initOccluder();
 
   // 1인칭 무기 레이어
   W.vScene = new THREE.Scene();
@@ -42,13 +51,14 @@ export function initScene(canvas) {
 }
 
 export function resize() {
-  if (!W.r) return;
+  if (!W.r || W.r.xr.isPresenting) return;
   W.r.setSize(innerWidth, innerHeight, false);
   W.cam.aspect = W.vCam.aspect = innerWidth / innerHeight;
   updateFov();
   W.vCam.updateProjectionMatrix();
 }
 export function updateFov() {
+  if (XR.active) return;
   const { v } = fovs();
   W.cam.fov = v * 180 / Math.PI; W.cam.updateProjectionMatrix();
 }
@@ -80,6 +90,53 @@ function updateLighting(t) {
     W.scene.environmentIntensity = W.vScene.environmentIntensity = 0.6;
     tex.dispose();
   } catch (e) {}
+}
+
+// ── 실제 사물 가림(occlusion): 깊이 API의 거리 지도를 깊이 버퍼에 먼저 써 둔다 ──
+// → 실제 벽·기둥·사람·가구보다 뒤에 있는 가상 적은 자동으로 가려진다
+function initOccluder() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { dTex: { value: null }, uvT: { value: new THREE.Matrix4() }, raw: { value: 0.001 }, fmt: { value: 0 }, res: { value: new THREE.Vector2(1, 1) } },
+    vertexShader: `varying float p22; varying float p32;
+      void main() { p22 = projectionMatrix[2][2]; p32 = projectionMatrix[3][2]; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `uniform sampler2D dTex; uniform mat4 uvT; uniform float raw; uniform float fmt; uniform vec2 res;
+      varying float p22; varying float p32;
+      void main() {
+        vec2 nv = vec2(gl_FragCoord.x / res.x, 1.0 - gl_FragCoord.y / res.y);
+        vec2 uv = (uvT * vec4(nv, 0.0, 1.0)).xy;
+        float d;
+        if (fmt < 0.5) { vec4 t = texture2D(dTex, uv); d = (t.r * 255.0 + t.g * 255.0 * 256.0) * raw; }
+        else d = texture2D(dTex, uv).r * raw;
+        if (d < 0.05) d = 500.0;           // 모르는 곳은 아주 멀리
+        float z = -(d + 0.04);             // 살짝 여유(표면에 붙은 그림자 깜빡임 방지)
+        float ndc = (p22 * z + p32) / -z;
+        gl_FragDepth = clamp(ndc * 0.5 + 0.5, 0.0, 1.0);
+        gl_FragColor = vec4(0.0);
+      }`,
+    depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, colorWrite: false,
+  });
+  W.occ = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  W.occ.frustumCulled = false; W.occ.renderOrder = -1e9; W.occ.visible = false;
+  W.scene.add(W.occ);
+}
+// 매 XR 프레임: 깊이 지도 텍스처 갱신
+export function updateOccluder(fbW, fbH) {
+  const d = XR.depth, o = W.occ;
+  if (!XR.active || !d) { o.visible = false; return; }
+  const u = o.material.uniforms;
+  let tex = u.dTex.value;
+  if (!tex || tex.image.width !== d.w || tex.image.height !== d.h || tex.userData.float !== d.float) {
+    tex?.dispose();
+    tex = d.float
+      ? new THREE.DataTexture(new Float32Array(d.w * d.h), d.w, d.h, THREE.RedFormat, THREE.FloatType)
+      : new THREE.DataTexture(new Uint8Array(d.w * d.h * 2), d.w, d.h, THREE.RGFormat, THREE.UnsignedByteType);
+    tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false;
+    tex.userData.float = d.float; u.dTex.value = tex;
+  }
+  tex.image.data = d.float ? d.data : new Uint8Array(d.data.buffer, d.data.byteOffset, d.w * d.h * 2);
+  tex.needsUpdate = true;
+  u.uvT.value.fromArray(d.M); u.raw.value = d.raw; u.fmt.value = d.float ? 1 : 0; u.res.value.set(fbW, fbH);
+  o.visible = true;
 }
 
 export function render(t) {
@@ -168,6 +225,11 @@ export function fxExplosion(pos) {
 }
 export function fxSmokePuff(pos, n = 2) { for (let i = 0; i < n; i++) particle({ tex: TEX.smoke, pos, vel: rv(0.4).add(new THREE.Vector3(0, 0.5, 0)), life: 1.2, size: 0.12, grow: 0.9, op: 0.35, color: 0xcccccc }); }
 export function fxSparks(pos, n = 10) { for (let i = 0; i < n; i++) particle({ tex: TEX.spark, add: true, pos, vel: rv(6), g: -9, life: 0.5, size: 0.06 }); }
+
+export function fxDecloak(pos) {
+  for (let i = 0; i < 22; i++) particle({ tex: TEX.spark, add: true, pos: pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 1.8, (Math.random() - 0.5) * 0.6)), vel: rv(0.6).add(new THREE.Vector3(0, 0.9, 0)), g: 0.4, life: 0.7 + Math.random() * 0.4, size: 0.05, color: 0x7fd8ff });
+  for (let i = 0; i < 4; i++) particle({ tex: TEX.smoke, pos: pos.clone().add(new THREE.Vector3(0, 0.2 + i * 0.4, 0)), vel: rv(0.5), life: 1.1, size: 0.4, grow: 1.1, op: 0.28, color: 0xb8d8e8 });
+}
 
 export function fxTracer(from, to, color = 0xffd27a) {
   const t = T.find(t => t.life <= 0) || T[0];

@@ -1,5 +1,6 @@
 // HUD: 체력/탄약/레이더/킬피드/히트마커/피격 방향/사람 인식 박스
 import { v2s } from './ar.js';
+import * as A from './audio.js';
 
 const $ = id => document.getElementById(id);
 export const H = {};
@@ -62,7 +63,42 @@ export function toast(text, ms = 1400) {
   H.toast.textContent = text; clearTimeout(toastT); toastT = setTimeout(() => { H.toast.textContent = ''; }, ms);
 }
 export function objective(html) { H.objective.innerHTML = html; }
-export function tut(html) { H.tutBox.style.display = html ? 'block' : 'none'; H.tutBox.innerHTML = html || ''; }
+export function tut(html) { H.tutBox.style.display = html ? 'block' : 'none'; typeInto(H.tutBox, html || ''); }
+
+// ── 타자기 자막 ('띠리리리' 전자음) ──
+const typing = new WeakMap();
+export function typeInto(el, html, speed = 26, onDone) {
+  const prev = typing.get(el); if (prev) clearInterval(prev);
+  if (!html) { el.innerHTML = ''; return; }
+  // 태그는 한 번에, 글자는 하나씩
+  const tokens = html.match(/<[^>]+>|&[a-z#0-9]+;|[\s\S]/g) || [];
+  let i = 0, out = '';
+  el.innerHTML = '<span class="caret"></span>';
+  const id = setInterval(() => {
+    let n = 0;
+    while (i < tokens.length && n < 1) {
+      const t = tokens[i++]; out += t;
+      if (t[0] !== '<' && t.trim()) { n++; A.blip(t); }
+    }
+    el.innerHTML = out + (i < tokens.length ? '<span class="caret"></span>' : '');
+    if (i >= tokens.length) { clearInterval(id); typing.delete(el); onDone?.(); }
+  }, speed);
+  typing.set(el, id);
+}
+const cq = []; let cBusy = false, cHide;
+export function comms(text, who = '오버로드') {
+  cq.push([text, who]); if (cq.length > 3) cq.shift();
+  if (!cBusy) nextComms();
+}
+function nextComms() {
+  const m = cq.shift(); const box = document.getElementById('comms');
+  if (!m) { cBusy = false; cHide = setTimeout(() => { box.classList.remove('on'); A.commsClose(); }, 2600); return; }
+  cBusy = true; clearTimeout(cHide);
+  if (!box.classList.contains('on')) { box.classList.add('on'); A.commsOpen(); }
+  box.querySelector('b').textContent = m[1];
+  typeInto(box.querySelector('p'), esc(m[0]), 30, () => setTimeout(nextComms, 900 + m[0].length * 25));
+}
+export function clearComms() { cq.length = 0; cBusy = false; clearTimeout(cHide); const b = document.getElementById('comms'); if (b) { b.classList.remove('on'); typeInto(b.querySelector('p'), ''); } }
 export function timer(sec) {
   sec = Math.max(0, Math.ceil(sec));
   H.timer.textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');

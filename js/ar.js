@@ -11,6 +11,7 @@ export const AR = {
   ori: null,
 };
 
+export function stopCamera() { AR.stream?.getTracks().forEach(t => t.stop()); AR.stream = null; AR.track = null; }
 export async function startCamera(videoEls) {
   if (!AR.stream) {
     try {
@@ -67,6 +68,7 @@ function rawGyroQuat(out) {
 }
 
 export function updateOrientation(camera, dt) {
+  if (XR.active) return; // 실제 공간 AR: 위치·방향은 ARCore가 직접 갱신
   if (AR.gyro && AR.ori) {
     rawGyroQuat(AR.target);
     qy.setFromAxisAngle(up, AR.yawOffset + AR.dragYaw);
@@ -83,6 +85,7 @@ export function updateOrientation(camera, dt) {
 
 // 현재 바라보는 방향을 정면(-Z)으로 재설정
 export function recenter() {
+  if (XR.active) return;
   AR.dragYaw = 0; AR.dragPitch = 0;
   if (AR.gyro && AR.ori) {
     const t = rawGyroQuat(new THREE.Quaternion());
@@ -134,3 +137,19 @@ export async function lockLandscape() {
   try { await screen.orientation?.lock?.('landscape'); } catch (e) {}
 }
 export function vibrate(p) { try { navigator.vibrate?.(p); } catch (e) {} }
+
+// ── 실제 공간 AR(WebXR + ARCore) 공유 상태 ──
+// active: 6DoF 추적 중 / floorY: 인식된 실제 바닥 높이 / depth: 실제 사물까지의 거리 지도(깊이 API)
+export const XR = {
+  supported: false, active: false, session: null, floorY: null, scanning: false, reticle: null,
+  depth: null, // { w, h, data(Uint16Array|Float32Array), raw, M(Float32Array 16), float }
+  depthOK: false, scale: 1,
+};
+// 정규화된 화면 좌표(0~1, 좌상단 원점)의 실제 깊이(m). 모르면 0
+export function depthAt(nx, ny) {
+  const d = XR.depth; if (!d || nx < 0 || nx > 1 || ny < 0 || ny > 1) return 0;
+  const M = d.M;
+  const u = M[0] * nx + M[4] * ny + M[12], v = M[1] * nx + M[5] * ny + M[13];
+  const x = Math.min(d.w - 1, Math.max(0, Math.floor(u * d.w))), y = Math.min(d.h - 1, Math.max(0, Math.floor(v * d.h)));
+  return d.data[y * d.w + x] * d.raw;
+}
