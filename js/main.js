@@ -289,6 +289,7 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
+export const BUILD = '2.1.2';
 // AR 지원 여부 진단 (설정 화면에 표시)
 async function xrDiag() {
   const app = document.referrer.startsWith('android-app://') ? '앱(TWA)' : '브라우저';
@@ -297,7 +298,7 @@ async function xrDiag() {
   else if (!navigator.xr) r = 'WebXR 없음 — 이 환경은 AR 미지원';
   else { try { r = (await navigator.xr.isSessionSupported('immersive-ar')) ? '실제 공간 AR 지원 ✔' : 'AR 미지원 (ARCore·Google Play 서비스 AR 확인)'; } catch (e) { r = 'AR 차단됨: ' + (e.message || e.name); } }
   const last = localStorage.getItem('bl-xr-err');
-  $('xrDiag').textContent = `AR 진단: ${r} · ${app} · Chrome ${(navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '?'}` + (last ? ` · 마지막 AR 오류: ${last}` : '');
+  $('xrDiag').textContent = `버전 ${BUILD} · AR 진단: ${r} · ${app} · Chrome ${(navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '?'}` + (last ? ` · 마지막 AR 오류: ${last}` : '');
 }
 function leaveXRUi() {
   $('game').classList.remove('xr'); xrPending = null;
@@ -519,5 +520,10 @@ function loopInner(now, frame) {
   render(t);
 }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor?.isNativePlatform?.()) {
+  const hadCtl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  // 새 버전이 설치되면 (게임 중이 아닐 때) 자동으로 새로고침
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && screen !== 'game') location.reload(); });
+}
 window.__BL = { G, Gun, AR, W, Net, Det, launch, S }; // 디버그용
