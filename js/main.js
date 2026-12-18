@@ -296,7 +296,8 @@ async function xrDiag() {
   if (!window.isSecureContext) r = '보안 주소(https) 아님';
   else if (!navigator.xr) r = 'WebXR 없음 — 이 환경은 AR 미지원';
   else { try { r = (await navigator.xr.isSessionSupported('immersive-ar')) ? '실제 공간 AR 지원 ✔' : 'AR 미지원 (ARCore·Google Play 서비스 AR 확인)'; } catch (e) { r = 'AR 차단됨: ' + (e.message || e.name); } }
-  $('xrDiag').textContent = `AR 진단: ${r} · ${app} · Chrome ${(navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '?'}`;
+  const last = localStorage.getItem('bl-xr-err');
+  $('xrDiag').textContent = `AR 진단: ${r} · ${app} · Chrome ${(navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '?'}` + (last ? ` · 마지막 AR 오류: ${last}` : '');
 }
 function leaveXRUi() {
   $('game').classList.remove('xr'); xrPending = null;
@@ -317,13 +318,17 @@ async function launchXR(mode, arg) {
       leaveXRUi();
       if (screen === 'game') { stopMode(); show('menu'); }
     });
-    // 크롬이 AR 시작에 응답하지 않으면 8초 후 일반 모드로
-    await Promise.race([start, new Promise((_, rej) => setTimeout(() => { timedOut = true; rej(new Error('AR 시작 시간 초과')); }, 8000))]);
+    // 크롬의 AR 허용 창 / ARCore 설치 창에 응답할 시간을 충분히 준다 (60초)
+    showErr('AR 허용 창이나 "Google Play 서비스 AR" 설치 창이 뜨면 허용·설치를 눌러 주세요', true);
+    await Promise.race([start, new Promise((_, rej) => setTimeout(() => { timedOut = true; rej(new Error('AR 시작 시간 초과')); }, 60000))]);
+    $('errBox').classList.add('hidden');
   } catch (e) {
     console.warn('AR 시작 실패', e);
     if (timedOut) endXR();
     $('game').classList.remove('xr');
-    showErr('실제 공간 AR을 시작하지 못해 일반 모드로 진행합니다 (' + (e.message || e.name || e) + ')');
+    const why = (e.name && e.name !== 'Error' ? e.name + ': ' : '') + (e.message || e);
+    try { localStorage.setItem('bl-xr-err', why); } catch (e2) {}
+    showErr('실제 공간 AR을 시작하지 못해 일반 모드로 진행합니다 (' + why + ')');
     return false;
   }
   $('pauseMenu').classList.add('hidden');
@@ -331,7 +336,7 @@ async function launchXR(mode, arg) {
   HUD_scan(true);
   // 감시: 5초 동안 AR 화면(추적 프레임)이 하나도 안 오면 일반 모드로
   clearTimeout(xrWatch);
-  xrWatch = setTimeout(() => { if (XR.active && xrFrames < 3) fallbackClassic('AR 화면이 나오지 않아 일반 모드로 전환합니다'); }, 5000);
+  xrWatch = setTimeout(() => { if (XR.active && xrFrames < 3) { try { localStorage.setItem('bl-xr-err', 'AR 프레임 없음(' + xrFrames + ')'); } catch (e) {} fallbackClassic('AR 화면이 나오지 않아 일반 모드로 전환합니다'); } }, 15000);
   return true;
 }
 // AR 실패 시 일반(자이로) 모드로 바로 이어서 시작
@@ -344,9 +349,9 @@ async function fallbackClassic(msg) {
   stopMode();
   await startClassic(m.mode, m.arg);
 }
-function showErr(msg) {
+function showErr(msg, info) {
   const el = $('errBox'); if (!el) return;
-  el.textContent = msg; el.classList.remove('hidden');
+  el.textContent = msg; el.classList.remove('hidden'); el.classList.toggle('info', !!info);
   clearTimeout(showErr.t); showErr.t = setTimeout(() => el.classList.add('hidden'), 9000);
 }
 window.addEventListener('error', e => showErr('오류: ' + (e.message || e.error)));
