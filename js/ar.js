@@ -140,7 +140,7 @@ export function vibrate(p) { try { navigator.vibrate?.(p); } catch (e) {} }
 
 // ── 실제 공간 AR(WebXR + ARCore) 공유 상태 ──
 // active: 6DoF 추적 중 / floorY: 인식된 실제 바닥 높이 / depth: 실제 사물까지의 거리 지도(깊이 API)
-export const XR = {
+export const XR = { stat: { frames: 0, poses: 0, noPose: 0, hits: 0, lastT: 0 },
   supported: false, active: false, session: null, floorY: null, scanning: false, reticle: null,
   depth: null, // { w, h, data(Uint16Array|Float32Array), raw, M(Float32Array 16), float }
   depthOK: false, scale: 1,

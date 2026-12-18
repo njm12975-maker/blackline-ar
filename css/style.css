@@ -296,3 +296,6 @@ input,select{font:16px var(--k);color:var(--ink);background:#151b20;border:1px s
 #xrChoice .btn{text-align:left}#xrChoice .btn span{display:block;font-size:12.5px;font-weight:400;opacity:.8;margin-top:2px}
 #errBox.info{background:rgba(10,70,40,.92)}
 #xrScan{z-index:60}
+
+.xr-tip{color:#ffcf5a;font-size:13px;margin:4px 0}
+.xr-live{color:#9ab;font-size:11px;margin-top:8px;font-family:monospace}

@@ -38,7 +38,7 @@ export async function startXR(overlay, endCb) {
     await W.r.xr.setSession(session);
   } catch (e) { onEnd = null; try { await session.end(); } catch (e2) {} cleanup(); throw e; }
   XR.active = true; XR.floorY = null; XR.depth = null; XR.depthOK = false; XR.scale = 0.55;
-  XR.scanning = true; scanT = 0; floorSeenT = 0;
+  XR.scanning = true; scanT = 0; floorSeenT = 0; XR.stat = { frames: 0, poses: 0, noPose: 0, hits: 0, lastT: performance.now() };
   try { viewerSpace = await session.requestReferenceSpace('viewer'); hitSource = await session.requestHitTestSource({ space: viewerSpace }); }
   catch (e) { hitSource = null; }
   if (!XR.reticle) {
@@ -75,9 +75,12 @@ export async function endXR() {
 // 매 프레임 (setAnimationLoop의 frame)
 export function xrFrame(frame, dt) {
   if (!XR.active || !frame) return;
+  const st = XR.stat; st.frames++; st.lastT = performance.now();
+  if (XR.scanning) scanT += dt;
   const ref = W.r.xr.getReferenceSpace();
   const pose = frame.getViewerPose(ref);
-  if (!pose) return;
+  if (!pose) { st.noPose++; return; }
+  st.poses++;
   // 게임 로직이 이번 프레임의 실제 위치를 쓰도록 카메라를 먼저 갱신
   const p = pose.transform.position, o = pose.transform.orientation;
   W.cam.position.set(p.x, p.y, p.z); W.cam.quaternion.set(o.x, o.y, o.z, o.w); W.cam.updateMatrixWorld();
@@ -86,7 +89,7 @@ export function xrFrame(frame, dt) {
   if (hitSource) {
     const res = frame.getHitTestResults(hitSource);
     let shown = false;
-    if (res.length) {
+    if (res.length) { st.hits++;
       const hp = res[0].getPose(ref);
       if (hp) {
         const q = hp.transform.orientation; tmpQ.set(q.x, q.y, q.z, q.w);
@@ -106,7 +109,6 @@ export function xrFrame(frame, dt) {
     if (!shown && XR.reticle) XR.reticle.visible = false;
   }
   if (XR.scanning) {
-    scanT += dt;
     // 바닥 못 찾으면 12초 후 폰 높이 기준 추정치로 진행
     if (XR.floorY === null && scanT > 12) { XR.floorY = p.y - 1.4; setFloor(XR.floorY); floorSeenT = 1; }
   }

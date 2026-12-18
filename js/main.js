@@ -289,7 +289,7 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
-export const BUILD = '2.1.6';
+export const BUILD = '2.1.7';
 // AR 지원 여부 진단 (설정 화면에 표시)
 async function xrDiag() {
   const app = document.referrer.startsWith('android-app://') ? '앱(TWA)' : '브라우저';
@@ -306,7 +306,26 @@ function leaveXRUi() {
 }
 let xrPending = null;
 // 실제 공간 AR 시작: 카메라를 ARCore에 넘기고 바닥 인식 후 작전 개시
-let xrFrames = 0, xrWatch = null, xrErrors = 0;
+let xrFrames = 0, xrWatch = null, xrErrors = 0, xrMon = null, xrLastErr = '';
+// 그래픽 루프 안에서 난 오류 (루프는 계속 돎) — 화면에 표시하고 기록
+self.__loopErr = e => {
+  xrLastErr = (e && e.message) || String(e); showErr('오류: ' + xrLastErr);
+  try { localStorage.setItem('bl-xr-err', xrLastErr); } catch (_) {}
+  if (XR.active && ++xrErrors > 20) fallbackClassic('AR 처리 중 오류가 반복되어 일반 모드로 전환합니다');
+};
+// AR 중 1초마다: 진단 표시 + 화면이 멈췄는지 감시
+function xrMonitor() {
+  if (!XR.active) { clearInterval(xrMon); return; }
+  const st = XR.stat, el = $('xrLive');
+  if (el) el.textContent = `진단 v${BUILD} · 프레임 ${st.frames} · 위치추적 ${st.poses}/${st.frames} · 바닥감지 ${st.hits} · 깊이 ${XR.depthOK ? 'O' : 'X'}` + (xrLastErr ? ' · 오류: ' + xrLastErr : '');
+  const tip = $('xrTip');
+  if (tip) tip.textContent = st.frames > 30 && st.poses < st.frames * 0.3 ? '위치 추적이 안 되고 있어요 — 밝은 곳에서 무늬가 있는 바닥·벽을 천천히 비춰 주세요' : '';
+  if (st.frames > 0 && performance.now() - st.lastT > 4000 && !document.hidden) {
+    clearInterval(xrMon);
+    try { localStorage.setItem('bl-xr-err', 'AR 화면이 멈춤 (프레임 ' + st.frames + ')' + (xrLastErr ? ' ' + xrLastErr : '')); } catch (e) {}
+    fallbackClassic('AR 화면이 멈춰 일반 모드로 전환합니다');
+  }
+}
 async function launchXR(mode, arg) {
   // 이미 전체화면이면 AR 화면 전환과 충돌할 수 있어 해제
   try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
@@ -342,6 +361,7 @@ async function launchXR(mode, arg) {
   xrPending = { mode, arg }; xrFrames = 0; xrErrors = 0;
   HUD_scan(true);
   // 감시: 5초 동안 AR 화면(추적 프레임)이 하나도 안 오면 일반 모드로
+  clearInterval(xrMon); xrMon = setInterval(xrMonitor, 1000);
   clearTimeout(xrWatch);
   xrWatch = setTimeout(() => { if (XR.active && xrFrames < 3) { try { localStorage.setItem('bl-xr-err', 'AR 화면이 열리지 않음 — 앱 안의 브라우저가 아니라 크롬 앱에서 직접 열어 주세요'); } catch (e) {} fallbackClassic('AR 화면이 열리지 않았습니다. 크롬 앱에서 직접 열어야 AR이 됩니다. 일반 모드로 진행합니다'); } }, 12000);
   return true;
