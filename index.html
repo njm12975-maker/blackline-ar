@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>BLACKLINE AR</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- 세로 모드 경고 -->
+<div id="rotate" class="overlay">
+  <div class="rot-phone"></div>
+  <p>폰을 <b>가로</b>로 돌려주세요</p>
+</div>
+
+<!-- 시작 화면 -->
+<section id="boot" class="screen active">
+  <div class="boot-bg"></div>
+  <div class="boot-inner">
+    <h1 class="logo">BLACKLINE<span>AR</span></h1>
+    <p class="tag">현실이 전장이 된다</p>
+    <button id="btnBoot" class="btn big">탭하여 작전 개시</button>
+    <p class="hint">카메라 · 모션 센서 · 사운드 권한이 필요합니다</p>
+  </div>
+</section>
+
+<!-- 메인 메뉴 -->
+<section id="menu" class="screen">
+  <video id="menuCam" class="bgcam" playsinline muted autoplay></video>
+  <div class="menu-shade"></div>
+  <div class="menu-wrap">
+    <div class="menu-left">
+      <h1 class="logo sm">BLACKLINE<span>AR</span></h1>
+      <div class="profile"><span id="pName">OPERATOR</span><span class="rank" id="pRank">이병</span></div>
+      <nav class="menu-nav">
+        <button class="mbtn" data-go="tutorial"><b>튜토리얼</b><small>기본 훈련</small></button>
+        <button class="mbtn" data-go="story"><b>스토리 모드</b><small>작전명: 블랙라인</small></button>
+        <button class="mbtn hot" data-go="versus"><b>대전 모드</b><small>최대 8인 · 1:1 ~ 4:4</small></button>
+        <button class="mbtn" data-go="loadout"><b>무기고</b><small>주무기 · 보조무기</small></button>
+        <button class="mbtn" data-go="settings"><b>설정</b><small>감도 · 사운드 · 닉네임</small></button>
+      </nav>
+    </div>
+    <div class="menu-right">
+      <div class="loadout-card" id="menuLoadout"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 스토리 -->
+<section id="story" class="screen panel-screen">
+  <header class="ph"><button class="back">‹</button><h2>스토리 모드 <small>작전명: 블랙라인</small></h2></header>
+  <div class="chapters" id="chapters"></div>
+</section>
+
+<!-- 무기고 -->
+<section id="loadout" class="screen panel-screen">
+  <header class="ph"><button class="back">‹</button><h2>무기고</h2></header>
+  <div class="armory">
+    <div class="weap-list" id="weapList"></div>
+    <div class="weap-detail" id="weapDetail"></div>
+  </div>
+</section>
+
+<!-- 설정 -->
+<section id="settings" class="screen panel-screen">
+  <header class="ph"><button class="back">‹</button><h2>설정</h2></header>
+  <div class="settings">
+    <label>닉네임 <input id="setName" maxlength="12" autocomplete="off"></label>
+    <label>조준 감도 (드래그) <input id="setSens" type="range" min="0.3" max="3" step="0.1"></label>
+    <label>효과음 볼륨 <input id="setVol" type="range" min="0" max="1" step="0.05"></label>
+    <label>음성 브리핑 <select id="setVoice"><option value="1">켜기</option><option value="0">끄기</option></select></label>
+    <label>진동 <select id="setVib"><option value="1">켜기</option><option value="0">끄기</option></select></label>
+    <label>자동 사격 (적 조준 시) <select id="setAuto"><option value="0">끄기</option><option value="1">켜기</option></select></label>
+    <button class="btn" id="btnCalib">자이로 방향 재설정</button>
+  </div>
+</section>
+
+<!-- 대전 -->
+<section id="versus" class="screen panel-screen">
+  <header class="ph"><button class="back">‹</button><h2>대전 모드 <small id="roomLabel"></small></h2></header>
+  <div id="vsEntry" class="vs-entry">
+    <div class="vs-card">
+      <h3>방 만들기</h3>
+      <p>방장이 되어 친구를 초대하세요.</p>
+      <button class="btn big" id="btnHost">방 만들기</button>
+    </div>
+    <div class="vs-card">
+      <h3>참가하기</h3>
+      <p>초대 코드 6자리를 입력하세요.</p>
+      <input id="joinCode" maxlength="6" placeholder="코드" autocomplete="off" inputmode="latin">
+      <button class="btn big" id="btnJoin">참가</button>
+    </div>
+    <p class="vs-status" id="vsStatus"></p>
+  </div>
+  <div id="vsLobby" class="vs-lobby hidden">
+    <div class="lobby-left">
+      <div class="invite">
+        <div><small>초대 코드</small><b id="roomCode">------</b></div>
+        <button class="btn" id="btnInvite">초대 링크 보내기</button>
+      </div>
+      <div class="opts" id="hostOpts">
+        <div class="opt-row"><span>인원</span><div class="seg" id="segSize"></div></div>
+        <div class="opt-row"><span>모드</span><div class="seg" id="segMode"></div></div>
+        <div class="opt-row"><span>목표</span><div class="seg" id="segGoal"></div></div>
+      </div>
+      <div class="reg">
+        <video id="selfie" playsinline muted autoplay></video>
+        <div>
+          <b>식별 등록</b>
+          <p>전면 카메라로 상반신(옷)을 찍어 두면 상대가 당신을 맞혔을 때 누군지 구분합니다.</p>
+          <button class="btn" id="btnReg">상반신 촬영</button>
+          <span id="regState" class="reg-state">미등록</span>
+        </div>
+      </div>
+    </div>
+    <div class="lobby-right">
+      <div class="teams">
+        <div class="team ta"><h4>알파 팀</h4><ul id="teamA"></ul><button class="btn sm" data-team="A">알파 합류</button></div>
+        <div class="team tb"><h4>브라보 팀</h4><ul id="teamB"></ul><button class="btn sm" data-team="B">브라보 합류</button></div>
+      </div>
+      <div class="lobby-actions">
+        <button class="btn" id="btnReady">준비</button>
+        <button class="btn big hotb" id="btnStart">게임 시작</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 브리핑 -->
+<section id="briefing" class="screen">
+  <video class="bgcam" id="briefCam" playsinline muted autoplay></video>
+  <div class="brief-box">
+    <small id="bfTag">작전 01</small>
+    <h2 id="bfTitle"></h2>
+    <p id="bfText"></p>
+    <ul id="bfObj"></ul>
+    <button class="btn big" id="btnDeploy">투입</button>
+  </div>
+</section>
+
+<!-- 게임 -->
+<section id="game" class="screen">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="gl"></canvas>
+  <canvas id="fx"></canvas>
+  <div id="hud">
+    <div id="dmgVignette"></div>
+    <div id="scopeMask"></div>
+    <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="hitmark"></div>
+    <div id="dmgDirs"></div>
+    <div class="hud-tl">
+      <canvas id="radar" width="200" height="200"></canvas>
+      <div id="objective"></div>
+    </div>
+    <div class="hud-tc">
+      <div id="scoreBar"></div>
+      <div id="timer">00:00</div>
+    </div>
+    <div class="hud-tr">
+      <button id="btnPause" class="ibtn">II</button>
+      <div id="killfeed"></div>
+    </div>
+    <div class="hud-bl">
+      <div class="hp"><div class="hp-fill" id="hpFill"></div><span id="hpTxt">100</span></div>
+      <div class="ap"><div class="ap-fill" id="apFill"></div></div>
+    </div>
+    <div class="hud-br">
+      <div id="weapName">M4A1</div>
+      <div class="ammo"><b id="ammoMag">30</b><span>/</span><i id="ammoRes">120</i></div>
+      <div id="fireMode">AUTO</div>
+      <div class="nades" id="nades">◆◆</div>
+    </div>
+    <div id="center-msg"></div>
+    <div id="toast"></div>
+    <div id="tutBox"></div>
+    <div id="progressRing"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/></svg><span></span></div>
+
+    <!-- 터치 컨트롤 -->
+    <div id="lookPad"></div>
+    <button class="ctl fire L" id="fireL"></button>
+    <button class="ctl fire R" id="fireR"></button>
+    <button class="ctl ads" id="btnAds">조준</button>
+    <button class="ctl reload" id="btnReload">R</button>
+    <button class="ctl swap" id="btnSwap">⇄</button>
+    <button class="ctl nade" id="btnNade">G</button>
+    <button class="ctl act hidden" id="btnAct">홀드</button>
+  </div>
+  <div id="deathScreen" class="hidden"><h2>사망</h2><p id="deathBy"></p><p id="respawnIn"></p></div>
+  <div id="pauseMenu" class="hidden">
+    <div class="pm-box">
+      <h2>일시정지</h2>
+      <button class="btn big" id="btnResume">계속</button>
+      <button class="btn" id="btnRecenter">방향 재설정</button>
+      <button class="btn" id="btnQuit">나가기</button>
+    </div>
+  </div>
+</section>
+
+<!-- 결과 -->
+<section id="result" class="screen">
+  <video class="bgcam" id="resCam" playsinline muted autoplay></video>
+  <div class="res-box">
+    <h1 id="resTitle">승리</h1>
+    <div id="resStats"></div>
+    <div class="res-actions">
+      <button class="btn big" id="btnResNext">계속</button>
+      <button class="btn" id="btnResMenu">메인 메뉴</button>
+    </div>
+  </div>
+</section>
+
+<script src="lib/tf.min.js" defer></script>
+<script src="lib/coco-ssd.min.js" defer></script>
+<script src="lib/peerjs.min.js" defer></script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
