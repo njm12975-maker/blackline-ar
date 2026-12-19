@@ -15,41 +15,34 @@
 <canvas id="gl"></canvas>
 <div id="hurt"></div>
 
+<div id="scope" class="hidden"></div>
 <div id="hud" class="hidden">
   <button id="qPause" class="cbtn sm">❚❚</button>
   <div id="qTime">01:00</div>
   <div id="qScore"></div>
-  <div id="hpWrap"><div id="hpNum">100</div><div id="hpBar"><i id="hpFill"></i></div></div>
   <div id="ammo"><b id="ammoMag">17</b><span>/<i id="ammoMax">17</i></span></div>
   <div id="pips"></div>
+  <div id="wName"></div>
   <button id="qAim" class="cbtn">AIM</button>
   <button id="qReload" class="cbtn">⟳</button>
+  <button id="qSwap" class="cbtn">⇄</button>
   <button id="qFire" class="cbtn big"></button>
   <div id="cross"><i></i><i></i><i></i><i></i></div>
   <div id="hitX">✕</div>
   <div id="feed"></div>
   <div id="detInfo"></div>
-  <div id="dead" class="hidden"><b>사망</b><span>3초 후 부활</span></div>
 </div>
 
 <div id="menu" class="panel">
   <h1>QUICKSHOT <em>AR</em></h1>
-  <p class="sub">카메라에 보이는 사람을 조준하고 쏘세요</p>
-  <button class="btn hot" id="mSolo">혼자 연습 <span>60초 동안 최대한 많이 명중</span></button>
-  <button class="btn" id="mHost">1:1 대결 방 만들기 <span>친구에게 코드를 알려 주세요</span></button>
-  <div class="row"><input id="mCode" maxlength="6" placeholder="초대 코드" autocomplete="off"><button class="btn sm" id="mJoin">입장</button></div>
+  <p class="sub">60초 동안 카메라에 보이는 사람을 조준해 최대한 많이 맞히세요</p>
+  <p class="lbl">총기 선택 <small>(최대 2정 · 게임 중 ⇄ 로 교체)</small></p>
+  <div id="guns"></div>
+  <button class="btn hot" id="mStart">게임 시작</button>
+  <label class="tog"><input type="checkbox" id="mVib" checked> 사격 진동(햅틱)</label>
   <p id="mBest" class="sub"></p>
   <p id="mMsg" class="msg"></p>
-  <p class="sub" style="font-size:11px">폰을 가로로 들고 플레이하세요 · v1.0</p>
-</div>
-
-<div id="wait" class="panel hidden">
-  <h2>1:1 대결</h2>
-  <p class="sub">초대 코드</p>
-  <div id="wCode" class="code">------</div>
-  <p id="wMsg" class="msg">상대를 기다리는 중…</p>
-  <p class="sub">서로 마주 보고 상대를 카메라로 비추며 싸웁니다.<br>먼저 5킬 하거나 3분 뒤 킬이 많은 쪽이 승리!</p>
-  <button class="btn sm" id="wCancel">나가기</button>
+  <p class="sub" style="font-size:11px">폰을 가로로 들고 플레이하세요 · v1.1</p>
 </div>
 
 <div id="result" class="panel hidden">
@@ -67,10 +60,10 @@
 </div>
 
 <div id="count" class="hidden"></div>
+<label id="hapL" style="position:fixed;left:-99px;top:-99px;opacity:0"><input type="checkbox" switch id="hapI"></label>
 
 <script src="lib/tf.min.js" defer></script>
 <script src="lib/coco-ssd.min.js" defer></script>
-<script src="lib/mqtt.min.js" defer></script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
 <script type="module" src="js/quick.js"></script>
 <script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});</script>

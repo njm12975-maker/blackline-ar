@@ -107,6 +107,25 @@ function playShot(kind, { gain = 1, delay = 0, lp = 0, pan = 0, rev = 1 } = {}) 
 export function gunshot(kind = 'rifle') {
   if (!ctx) return;
   playShot(kind);
+  punch(kind);
+}
+// 쏘는 사람 귀에 느껴지는 몸통 충격(서브 베이스 킥) + 실내 벽 반사 — 폰 스피커에서도 묵직하게
+const PUNCH = { // [시작Hz, 끝Hz, 길이, 세기, 실내반사]
+  pistol: [150, 55, 0.09, 0.55, 0.35], deagle: [120, 40, 0.16, 0.95, 0.5], smg: [170, 65, 0.06, 0.4, 0.25],
+  rifle: [140, 48, 0.1, 0.65, 0.4], ak: [120, 42, 0.13, 0.8, 0.45], lmg: [130, 45, 0.11, 0.7, 0.4],
+  shotgun: [95, 32, 0.24, 1.1, 0.6], sniper: [105, 30, 0.26, 1.2, 0.65],
+};
+function punch(kind) {
+  const [f0, f1, d, a, room] = PUNCH[kind] || PUNCH.rifle, t = ctx.currentTime + 0.002;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  const sh = ctx.createWaveShaper(); const c = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; c[i] = Math.tanh(x * 2.2); } sh.curve = c;
+  o.connect(g); g.connect(sh); sh.connect(master); o.start(t); o.stop(t + d + 0.02);
+  // 짧은 고역 '딱' (공이·격발 순간)
+  noise(t, 0.012, { type: 'highpass', f: 2500, gain: 0.35 * a, decay: 0.01 });
+  // 실내 벽 반사 2회 (방·복도에서 쏘는 느낌)
+  for (const [dl, k] of [[0.028, 1], [0.061, 0.5]]) noise(t + dl, 0.05, { type: 'bandpass', f: 900, q: 0.8, gain: room * 0.35 * k, decay: 0.045 });
 }
 
 // 적/상대 총성 — 거리 지연(음속), 고역 감쇠, 방향

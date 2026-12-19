@@ -64,3 +64,19 @@ h2{font-size:22px;font-weight:900}
 .row input{flex:1;min-width:0;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.3);border-radius:10px;color:#fff;font:800 18px monospace;text-align:center;letter-spacing:4px;text-transform:uppercase;padding:8px}
 .code{font:900 38px monospace;letter-spacing:8px;color:#ff9f0a}
 .back{color:#9ab;font-size:13px;text-decoration:none}
+#wName{position:absolute;top:44px;right:max(54px,env(safe-area-inset-right));font-size:12px;font-weight:700;opacity:.9;text-shadow:0 1px 3px #000}
+#pips{top:62px}
+#qSwap{width:52px;height:52px;right:max(100px,env(safe-area-inset-right));bottom:calc(16% + 62px);font-size:22px}
+#qTime.low{color:#ff453a}
+#scope{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent calc(min(42vw,42vh) - 2px),#000 min(42vw,42vh))}
+#scope::before,#scope::after{content:"";position:absolute;background:#000;left:50%;top:50%}
+#scope::before{width:1.5px;height:84vh;transform:translate(-50%,-50%)}
+#scope::after{height:1.5px;width:84vh;transform:translate(-50%,-50%)}
+.lbl{font-size:13px;font-weight:700;text-align:left}.lbl small{font-weight:400;opacity:.65}
+#guns{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.gun{position:relative;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#fff;border-radius:8px;padding:7px 4px;display:flex;flex-direction:column;gap:2px;align-items:center}
+.gun b{font-size:12px}.gun span{font-size:10px;opacity:.7}
+.gun.on{border-color:#ff9f0a;background:rgba(255,159,10,.18)}
+.gun i{position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:#ff9f0a;color:#111;font-size:11px;font-style:normal;font-weight:900;display:flex;align-items:center;justify-content:center}
+.tog{font-size:13px;display:flex;gap:6px;align-items:center;justify-content:center}
+.panel{width:min(520px,94vw)}
