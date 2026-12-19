@@ -289,7 +289,7 @@ $('btnReg').onclick = async () => {
 };
 
 // ── 게임 시작/종료 ──
-export const BUILD = '2.1.7';
+export const BUILD = '2.1.8';
 // AR 지원 여부 진단 (설정 화면에 표시)
 async function xrDiag() {
   const app = document.referrer.startsWith('android-app://') ? '앱(TWA)' : '브라우저';

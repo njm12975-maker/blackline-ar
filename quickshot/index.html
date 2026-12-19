@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>퀵샷 AR</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/quick.css">
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="boxes"></canvas>
+<canvas id="gl"></canvas>
+<div id="hurt"></div>
+
+<div id="hud" class="hidden">
+  <button id="qPause" class="cbtn sm">❚❚</button>
+  <div id="qTime">01:00</div>
+  <div id="qScore"></div>
+  <div id="hpWrap"><div id="hpNum">100</div><div id="hpBar"><i id="hpFill"></i></div></div>
+  <div id="ammo"><b id="ammoMag">17</b><span>/<i id="ammoMax">17</i></span></div>
+  <div id="pips"></div>
+  <button id="qAim" class="cbtn">AIM</button>
+  <button id="qReload" class="cbtn">⟳</button>
+  <button id="qFire" class="cbtn big"></button>
+  <div id="cross"><i></i><i></i><i></i><i></i></div>
+  <div id="hitX">✕</div>
+  <div id="feed"></div>
+  <div id="detInfo"></div>
+  <div id="dead" class="hidden"><b>사망</b><span>3초 후 부활</span></div>
+</div>
+
+<div id="menu" class="panel">
+  <h1>QUICKSHOT <em>AR</em></h1>
+  <p class="sub">카메라에 보이는 사람을 조준하고 쏘세요</p>
+  <button class="btn hot" id="mSolo">혼자 연습 <span>60초 동안 최대한 많이 명중</span></button>
+  <button class="btn" id="mHost">1:1 대결 방 만들기 <span>친구에게 코드를 알려 주세요</span></button>
+  <div class="row"><input id="mCode" maxlength="6" placeholder="초대 코드" autocomplete="off"><button class="btn sm" id="mJoin">입장</button></div>
+  <p id="mBest" class="sub"></p>
+  <p id="mMsg" class="msg"></p>
+  <p class="sub" style="font-size:11px">폰을 가로로 들고 플레이하세요 · v1.0</p>
+</div>
+
+<div id="wait" class="panel hidden">
+  <h2>1:1 대결</h2>
+  <p class="sub">초대 코드</p>
+  <div id="wCode" class="code">------</div>
+  <p id="wMsg" class="msg">상대를 기다리는 중…</p>
+  <p class="sub">서로 마주 보고 상대를 카메라로 비추며 싸웁니다.<br>먼저 5킬 하거나 3분 뒤 킬이 많은 쪽이 승리!</p>
+  <button class="btn sm" id="wCancel">나가기</button>
+</div>
+
+<div id="result" class="panel hidden">
+  <h2 id="rTitle">결과</h2>
+  <div id="rBig" class="code"></div>
+  <p id="rSub" class="sub"></p>
+  <button class="btn hot" id="rAgain">다시 하기</button>
+  <button class="btn sm" id="rMenu">메뉴로</button>
+</div>
+
+<div id="pauseP" class="panel hidden">
+  <h2>일시정지</h2>
+  <button class="btn hot" id="pResume">계속</button>
+  <button class="btn sm" id="pQuit">나가기</button>
+</div>
+
+<div id="count" class="hidden"></div>
+
+<script src="lib/tf.min.js" defer></script>
+<script src="lib/coco-ssd.min.js" defer></script>
+<script src="lib/mqtt.min.js" defer></script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+<script type="module" src="js/quick.js"></script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});</script>
+</body>
+</html>
