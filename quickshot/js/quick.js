@@ -19,6 +19,8 @@ const W = () => S.slots[S.cur].w, SL = () => S.slots[S.cur];
 
 // ── 카메라 ──
 const video = $('cam'); AR.video = video;
+// 응답 없는 요청에 묶이지 않도록 시간 제한
+const limit = (p, ms, name = 'Timeout') => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('응답 없음'), { name })), ms))]);
 // 폰마다 카메라 지원이 달라서 조건을 점점 낮춰 가며 여러 번 시도한다
 const camHint = e => {
   const n = e?.name || '';
@@ -26,6 +28,8 @@ const camHint = e => {
   if (inApp) return '앱 안의 브라우저(카톡·인스타 등)에서는 카메라가 막힐 수 있어요. 오른쪽 위 메뉴 → "다른 브라우저로 열기"(크롬)로 열어 주세요.';
   if (n === 'NotAllowedError' || n === 'SecurityError') return '카메라 권한이 막혀 있어요. 주소창 왼쪽 자물쇠 → 권한 → 카메라 "허용", 그리고 휴대폰 설정 → 애플리케이션 → Chrome → 권한 → 카메라도 "허용"인지 확인해 주세요.';
   if (n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError') return '다른 앱이 카메라를 쓰고 있어요. 카메라·영상통화 앱을 완전히 종료한 뒤 다시 시도해 주세요.';
+  if (n === 'CamTimeout') return '카메라가 응답하지 않아요. 권한 창이 떠 있으면 "허용"을 누르고, 아니면 폰을 재시작한 뒤 크롬에서 다시 열어 주세요.';
+  if (n === 'NoFrames') return '카메라는 켜졌지만 화면이 들어오지 않아요. 다른 카메라 앱을 모두 종료하고 다시 시도해 주세요.';
   if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return '카메라를 찾지 못했어요.';
   if (!navigator.mediaDevices?.getUserMedia) return location.protocol !== 'https:' ? 'https 주소로 열어야 카메라를 쓸 수 있어요.' : '이 브라우저는 카메라를 지원하지 않아요. 크롬으로 열어 주세요.';
   return '카메라를 켤 수 없어요 (' + (n || e?.message || e) + '). 크롬 앱에서 다시 열어 주세요.';
@@ -59,9 +63,10 @@ async function startCam() {
     let cons = c;
     if (c === 'byId') { const id = await backCameraId(); if (!id) continue; cons = { video: { deviceId: { exact: id } } }; }
     try {
-      const st = await navigator.mediaDevices.getUserMedia({ audio: false, ...cons });
+      $('mMsg').textContent = `카메라 켜는 중… (${tries.indexOf(c) + 1}/${tries.length})`;
+      const st = await limit(navigator.mediaDevices.getUserMedia({ audio: false, ...cons }), 15000, 'CamTimeout');
       AR.stream = st; video.srcObject = st;
-      try { await video.play(); } catch (e) {}
+      try { await limit(video.play(), 3000); } catch (e) {}
       if (await waitFrames()) { $('mMsg').textContent = ''; return true; }
       st.getTracks().forEach(t => t.stop()); AR.stream = null; lastErr = { name: 'NoFrames', message: '영상이 들어오지 않음' };
     } catch (e) {
@@ -322,14 +327,24 @@ function refreshBest() { const b = +localStorage.getItem('bl-q-best') || 0; $('m
 let audioOk = false;
 async function prep() {
   if (!audioOk) { try { A.initAudio(); A.setVolume(0.9); } catch (e) {} audioOk = true; }
-  try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch (e) {}
-  try { await screen.orientation?.lock?.('landscape'); } catch (e) {}
+  // 전체화면·가로 고정은 기다리지 않는다 (일부 폰에서 응답이 끝나지 않아 멈춤)
+  try { const fs = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); Promise.resolve(fs).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } catch (e) {}
   if (!await startCam()) return false;
-  loadDetector();
+  try { loadDetector(); } catch (e) {}
   return true;
 }
 const tap = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(e); });
-$('mStart').onclick = async () => { if (await prep()) startGame(); };
+let preparing = false;
+$('mStart').onclick = async () => {
+  if (preparing) return; preparing = true;
+  $('mStart').textContent = '준비 중…'; $('mMsg').textContent = '';
+  try { if (await prep()) await startGame(); }
+  catch (e) { $('mMsg').textContent = '시작 오류: ' + (e.message || e); console.error(e); }
+  finally { preparing = false; $('mStart').textContent = '게임 시작'; }
+};
+// 예상 못 한 오류도 화면에 표시 (원인 파악용)
+addEventListener('error', e => { const m = $('mMsg'); if (m && !$('menu').classList.contains('hidden')) m.textContent = '오류: ' + (e.message || e.error); });
+addEventListener('unhandledrejection', e => { const m = $('mMsg'); if (m && !$('menu').classList.contains('hidden')) m.textContent = '오류: ' + (e.reason?.message || e.reason); });
 $('rAgain').onclick = startGame;
 $('rMenu').onclick = quit;
 tap('qFire', () => { $('qFire').classList.add('on'); S.trig = true; tryFire(); });

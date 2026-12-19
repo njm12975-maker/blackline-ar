@@ -1,5 +1,5 @@
 // 퀵샷 AR 오프라인 캐시 — 항상 최신본 우선, 오프라인이면 캐시
-const C = 'quickshot-v2';
+const C = 'quickshot-v3';
 const FILES = ['./', 'index.html', 'css/quick.css', 'icon.svg', 'manifest.webmanifest', 'js/quick.js', 'js/ar.js', 'js/detector.js', 'js/models.js', 'js/audio.js', 'js/gunsfx.js', 'js/data.js',
   'lib/three.module.js', 'lib/RoundedBoxGeometry.js', 'lib/tf.min.js', 'lib/coco-ssd.min.js', 'lib/model/model.json'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
